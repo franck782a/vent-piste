@@ -223,7 +223,7 @@ function readMetar(auto){
   auto=auto===true;
   if(!auto)$('ends').textContent='';
   const t=$('metar').value.toUpperCase().replace(/\s+/g,' ').trim(),say=m=>$('mstat').textContent=m;
-  ['dir','spd','gst','v1','v2'].forEach(i=>$(i).value='');
+  ['dir','spd','gst','v1','v2'].forEach(i=>$(i).value='');fitMetar();
   if(!t){say('');return calc()}
   const now=t.split(/ (?:TEMPO|BECMG|NOSIG|RMK)\b/)[0];
   const w=now.match(/(?:^| )(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)(?= |=|$)/);
@@ -246,7 +246,7 @@ function readMetar(auto){
   info+=$('dec').value.trim()?' · déclinaison appliquée':' · vent vrai, déclinaison non renseignée';
   if(!auto){
     if(icao)$('icao').value=icao;
-    const q=autoQFU();
+    let q=null;try{q=autoQFU()}catch(e){}
     info+=q===null?' · vérifiez la piste':' · QFU '+String(q).padStart(3,'0')+' (le plus face au vent, à confirmer)';
   }
   say(info);calc();
@@ -255,12 +255,35 @@ $('metar').addEventListener('input',readMetar);
 
 // Chargement du METAR par code OACI (metars.eu), seulement avec une connexion
 let seq=0,manual=false;
+// Pistes mondiales : OurAirports (domaine public). Celles des terrains consultés restent en mémoire pour le hors-ligne.
+let csv=null;
+async function runways(code){
+  const saved=store.get('pistes:'+code,null);
+  if(!navigator.onLine)return saved||[];
+  try{
+    csv=csv||fetch('https://davidmegginson.github.io/ourairports-data/runways.csv').then(r=>{if(!r.ok)throw 0;return r.text()});
+    const t=await csv,cut=l=>l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c=>c.replace(/^"|"$/g,''));
+    const lines=t.split(/\r?\n/),h=cut(lines[0]),at=n=>h.indexOf(n),ends=[];
+    lines.filter(l=>l.includes('"'+code+'"')).map(cut).forEach(c=>{
+      if(c[at('airport_ident')]!==code||c[at('closed')]==='1')return;
+      [c[at('le_ident')],c[at('he_ident')]].forEach(e=>{if(/^(0[1-9]|[12]\d|3[0-6])[LCR]?$/.test(e)&&!ends.includes(e))ends.push(e)});
+    });
+    if(ends.length)store.set('pistes:'+code,ends);
+    return ends;
+  }catch(e){csv=null;return saved||[]}
+}
+function showEnds(code,ends){
+  known={code,q:ends.map(e=>+e.slice(0,2)*10)};
+  $('ends').textContent='';
+  ends.forEach(e=>{const b=document.createElement('button');b.type='button';b.textContent='Piste '+e;b.onclick=()=>{$('rwy').value=e.slice(0,2);calc()};$('ends').append(b)});
+}
 async function load(){
   const code=$('icao').value.trim().toUpperCase(),say=m=>$('mstat').textContent=m,me=++seq;
   if(!/^[A-Z]{4}$/.test(code))return say('Code OACI : 4 lettres.');
   manual=false;
   ['dir','spd','gst','v1','v2','metar'].forEach(i=>$(i).value='');$('rwy').value='';$('ends').textContent='';calc();
-  if(!navigator.onLine)return say('Hors ligne : saisissez le vent à la main.');
+  const found=runways(code);
+  if(!navigator.onLine){showEnds(code,await found);return say('Hors ligne : saisissez le vent à la main.')}
   say('Chargement de '+code+'…');
   let raw=null;
   try{
@@ -273,6 +296,11 @@ async function load(){
   if(me!==seq||manual)return;
   if(!raw||!raw.includes(code))return say('METAR non obtenu pour '+code+'. Saisissez le vent ou collez un METAR.');
   $('metar').value=raw;readMetar();
+  say($('mstat').textContent+' · recherche des pistes…');
+  const ends=await found;
+  if(me!==seq||manual)return;
+  showEnds(code,ends);readMetar();
+  if(!$('rwy').value)say('Piste de '+code+' inconnue : tournez la piste avec le doigt ou saisissez-la.');
 }
 function net(){$('net').innerHTML='<span aria-hidden="true" style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;background:'+(navigator.onLine?'#16a34a':'#dc2626')+'"></span>'+(navigator.onLine?'En ligne':'Hors ligne : saisie manuelle');$('load').disabled=!navigator.onLine}
 // Au retour de la connexion ou à la réouverture : actualise, sauf si un vent a été saisi à la main
@@ -293,7 +321,7 @@ $('favs').onchange=async()=>{
 $('icao').addEventListener('keydown',e=>{if(e.key==='Enter')load()});
 
 let fields=store.get('terrains',[]);if(!Array.isArray(fields))fields=[];
-fields.forEach(f=>f.n=String(f.n).toUpperCase());
+fields=fields.filter(f=>f&&f.n!=null).map(f=>({n:String(f.n).toUpperCase(),q:String(f.q??'')}));
 function draw(){
   const l=$('list');l.innerHTML='';
   const sel=$('favs');sel.innerHTML='';
