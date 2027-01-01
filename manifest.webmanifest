@@ -1,6 +1,6 @@
 {
- "name": "Vent piste",
- "short_name": "Vent piste",
+ "name": "Wind Check",
+ "short_name": "Wind Check",
  "start_url": "./",
  "display": "standalone",
  "background_color": "#0b0f17",
