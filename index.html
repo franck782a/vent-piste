@@ -44,7 +44,7 @@ button{font:600 15px system-ui;padding:10px 14px;border:1px solid var(--line);bo
 <style>
 #dial{display:block;width:100%;max-width:340px;height:auto;aspect-ratio:1;margin:0 auto;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #dial:focus{outline:none}#dial:focus-visible{outline:2px solid var(--acc);border-radius:50%}
-.step{display:flex;justify-content:space-between;align-items:center;margin:8px 0 12px}
+.step{display:flex;justify-content:center;align-items:center;margin:8px 0 12px}
 .step output{font:700 28px system-ui;font-variant-numeric:tabular-nums}
 </style>
 <div style="display:flex;gap:6px;margin-bottom:6px"><div style="position:relative;flex:1;min-width:0"><input id="icao" aria-label="Code OACI" placeholder="Code OACI : LFKC" maxlength="4" autocomplete="off" autocapitalize="characters" style="font-size:18px;min-width:0;padding-right:46px"><span aria-hidden="true" style="position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--acc);font-size:20px;pointer-events:none">▾</span><select id="favs" aria-label="Terrains favoris" style="position:absolute;right:0;top:0;width:46px;height:100%;opacity:0;font-size:16px"></select></div><button type="button" id="load" style="white-space:nowrap">Charger</button></div>
@@ -71,7 +71,7 @@ button{font:600 15px system-ui;padding:10px 14px;border:1px solid var(--line);bo
 </svg>
 <div id="live" aria-live="off"></div>
 </div>
-<div class="step"><button type="button" id="minus">− 1°</button><output id="qfu">QFU ---</output><button type="button" id="plus">+ 1°</button></div>
+<div class="step"><output id="qfu">QFU ---</output></div>
 <p class="note" style="text-align:center;margin-top:0">Faites tourner la piste avec le doigt. Le numéro en jaune est le seuil que vous utilisez.</p>
 <details>
 <summary>Options : variation, vent METAR, limites</summary>
@@ -193,7 +193,6 @@ dial.addEventListener('pointerdown',e=>{e.preventDefault();dial.setPointerCaptur
 dial.addEventListener('pointermove',e=>{if(!grab)return;const b=bearing(e);grab.a+=((b-grab.last+540)%360)-180;grab.last=b;setQ(grab.a)});
 ['pointerup','pointercancel'].forEach(t=>dial.addEventListener(t,()=>grab=null));
 dial.addEventListener('keydown',e=>{const k={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[e.key];if(k){e.preventDefault();setQ(ang+k)}});
-$('minus').onclick=()=>setQ(ang-1);$('plus').onclick=()=>setQ(ang+1);
 $('ticks').innerHTML=Array.from({length:36},(_,i)=>'<g transform="rotate('+i*10+')"><path d="M0 -112V-'+(i%3?108:105)+'" stroke="var(--mut)"/></g>').join('');
 
 // Base mondiale des pistes OurAirports (données communautaires, indicatives).
