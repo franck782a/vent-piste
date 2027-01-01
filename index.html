@@ -196,27 +196,88 @@ dial.addEventListener('keydown',e=>{const k={ArrowRight:1,ArrowUp:1,ArrowLeft:-1
 $('minus').onclick=()=>setQ(ang-1);$('plus').onclick=()=>setQ(ang+1);
 $('ticks').innerHTML=Array.from({length:36},(_,i)=>'<g transform="rotate('+i*10+')"><path d="M0 -112V-'+(i%3?108:105)+'" stroke="var(--mut)"/></g>').join('');
 
-// QFU le plus face au vent : parmi les pistes du terrain, sinon entre les deux sens de la piste affichée
-let known={code:'',q:[]};
-function autoQFU(){
-  const dir=int($('dir').value,360),spd=int($('spd').value,199);
-  if(dir===null||!spd)return null;
-  const dec=Number($('dec').value.trim().replace(',','.').replace('−','-'))||0;
-  const code=$('icao').value.trim().toUpperCase();
-  const back=q=>(q+180)%360||360;
-  let list=[];
-  if(code.length===4){
-    list=known.code===code?known.q.slice():[];
-    if(!list.length)fields.filter(f=>f.n.toUpperCase().startsWith(code)).forEach(f=>{const q=heading(f.q);if(q!==null)list.push(q,back(q))});
+// Base mondiale des pistes OurAirports (données communautaires, indicatives).
+// Les caps de piste sont comparés au vent METAR en degrés vrais. Le QFU affiché
+// vient du numéro publié de l'extrémité (valeur magnétique nominale).
+let runwayDB=null, runwayDBPromise=null;
+const RUNWAYS_URL='https://davidmegginson.github.io/ourairports-data/runways.csv';
+function csvRow(line){
+  const out=[];let v='',quoted=false;
+  for(let i=0;i<line.length;i++){
+    const c=line[i];
+    if(c==='"'&&quoted&&line[i+1]==='"'){v+='"';i++}
+    else if(c==='"')quoted=!quoted;
+    else if(c===','&&!quoted){out.push(v);v=''}
+    else v+=c;
   }
-  const cur=heading($('rwy').value);
-  if(!list.length&&cur!==null)list=[cur,back(cur)];
-  if(!list.length)return null;
-  const head=q=>Math.round(comp(q,dir-dec,spd).h*10)/10;
-  let best=list.includes(cur)?cur:list[0];
-  list.forEach(q=>{if(head(q)>head(best))best=q});
-  $('rwy').value=String(best).padStart(3,'0');
-  return best;
+  out.push(v);return out;
+}
+function runwayMap(csv){
+  const lines=csv.split(/\r?\n/);if(!lines.length)throw Error('CSV vide');
+  const h=csvRow(lines.shift()),ix=Object.fromEntries(h.map((x,i)=>[x,i])),map={};
+  const val=(a,k)=>a[ix[k]]??'';
+  for(const line of lines){
+    if(!line)continue;const a=csvRow(line),code=val(a,'airport_ident').toUpperCase();
+    if(!/^[A-Z]{4}$/.test(code)||val(a,'closed')==='1'||val(a,'surface')==='WATER')continue;
+    for(const side of ['le','he']){
+      const ident=val(a,side+'_ident').toUpperCase(),m=ident.match(/^(\d{2})[LCR]?$/);
+      const rawHeading=val(a,side+'_heading_degT');
+      const hd=rawHeading===''?NaN:Number(rawHeading);
+      if(!m||!Number.isFinite(hd)||hd<0||hd>360)continue;
+      const n=Number(m[1]);if(n<1||n>36)continue;
+      const item={q:n*10===360?360:n*10,trueHeading:hd%360,ident};
+      (map[code]??=[]).push(item);
+    }
+  }
+  for(const code in map){
+    const seen=new Set();map[code]=map[code].filter(x=>{const k=x.ident+'|'+x.trueHeading;if(seen.has(k))return false;seen.add(k);return true});
+  }
+  return map;
+}
+function idbOpen(){return new Promise((resolve,reject)=>{
+  if(!('indexedDB' in window))return reject(Error('Stockage local indisponible'));
+  const req=indexedDB.open('vent-piste-data',1);
+  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('data'))req.result.createObjectStore('data')};
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||Error('IndexedDB indisponible'));
+})}
+async function idbGet(){const db=await idbOpen();return new Promise((resolve,reject)=>{const r=db.transaction('data').objectStore('data').get('runways');r.onsuccess=()=>{db.close();resolve(r.result||null)};r.onerror=()=>{db.close();reject(r.error)}})}
+async function idbPut(value){const db=await idbOpen();return new Promise((resolve,reject)=>{const tx=db.transaction('data','readwrite');tx.objectStore('data').put(value,'runways');tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)}})}
+async function ensureRunways(){
+  if(runwayDB)return runwayDB;if(runwayDBPromise)return runwayDBPromise;
+  runwayDBPromise=(async()=>{
+    try{runwayDB=await idbGet();if(runwayDB)return runwayDB}catch(e){}
+    const res=await fetch(RUNWAYS_URL,{cache:'no-store'});if(!res.ok)throw Error('Base des pistes inaccessible');
+    const map=runwayMap(await res.text());if(!Object.keys(map).length)throw Error('Base des pistes illisible');
+    runwayDB=map;try{await idbPut(map)}catch(e){}return runwayDB;
+  })();
+  try{return await runwayDBPromise}finally{runwayDBPromise=null}
+}
+function autoQFU(){
+  const dir=int($('dir').value,360),spd=int($('spd').value,199),code=$('icao').value.trim().toUpperCase();
+  if(dir===null||spd===null||code.length!==4||!runwayDB?.[code]?.length)return null;
+  const candidates=runwayDB[code],windTrue=dir;
+  let best=null,bestHead=-Infinity;
+  for(const rw of candidates){
+    const head=spd*Math.cos((windTrue-rw.trueHeading)*R);
+    if(head>bestHead){bestHead=head;best=rw}
+  }
+  if(!best)return null;
+  $('rwy').value=String(best.q).padStart(3,'0');
+  $('mstat').dataset.runwaySource='OurAirports';
+  return best.q;
+}
+async function autoSelectRunway(code){
+  const say=m=>$('mstat').textContent=m;
+  try{
+    say(($('mstat').textContent||'')+' · recherche des pistes…');
+    await ensureRunways();
+    if($('icao').value.trim().toUpperCase()!==code||!$('dir').value)return;
+    const q=autoQFU();
+    if(q===null){say(($('mstat').textContent||'').replace(' · recherche des pistes…','')+' · pistes non trouvées dans la base : sélection manuelle nécessaire.');return}
+    const rw=runwayDB[code].find(x=>x.q===q);
+    say(($('mstat').textContent||'').replace(' · recherche des pistes…','').replace(' · vérifiez la piste','')+' · QFU '+String(q).padStart(3,'0')+' sélectionné (meilleure composante de face estimée, à confirmer).');
+    calc();
+  }catch(e){say(($('mstat').textContent||'').replace(' · recherche des pistes…','')+' · base des pistes indisponible : sélection manuelle nécessaire.');}
 }
 function readMetar(auto){
   auto=auto===true;
@@ -272,6 +333,8 @@ async function load(){
   if(me!==seq||manual)return;
   if(!raw||!raw.includes(code))return say('METAR non obtenu pour '+code+'. Saisissez le vent ou collez un METAR.');
   $('metar').value=raw;readMetar();
+  // Le METAR est affiché immédiatement ; la recherche de pistes complète ensuite le QFU.
+  await autoSelectRunway(code);
 }
 function net(){$('net').textContent=navigator.onLine?'● En ligne':'○ Hors ligne : saisie manuelle';$('load').disabled=!navigator.onLine}
 // Au retour de la connexion ou à la réouverture : actualise, sauf si un vent a été saisi à la main
