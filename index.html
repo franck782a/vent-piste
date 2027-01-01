@@ -105,7 +105,7 @@ svg{display:block;margin:10px auto 0;width:220px;height:220px}
 
 <section>
 <h2>Mes terrains</h2>
-<div class="g"><input id="name" aria-label="Nom du terrain" placeholder="LFPG 27L" autocomplete="off"><button type="button" id="add">Enregistrer la piste saisie</button></div>
+<div class="g"><input id="name" aria-label="Code OACI du terrain" placeholder="Code OACI (ex. LFPG)" maxlength="4" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase"><button type="button" id="add">Ajouter aux favoris</button></div>
 <div id="list" style="display:flex;flex-wrap:wrap;gap:8px"></div>
 <p class="note">Touchez un terrain pour le charger. La liste reste sur cet appareil seulement.</p>
 </section>
@@ -347,31 +347,37 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 $('load').onclick=load;
 $('favs').onchange=async()=>{
   const v=$('favs').value;$('favs').value='';if(v==='')return;
-  const f=fields[+v],c=f.n.trim().toUpperCase().match(/^[A-Z]{4}\b/);
-  if(c){$('icao').value=c[0];await load();if($('icao').value!==c[0])return}
-  else{$('icao').value='';$('mstat').textContent=f.n}
-  if(!$('rwy').value){$('rwy').value=f.q;autoQFU();calc()}
+  const code=fields[+v]?.n;
+  if(!code)return;
+  $('icao').value=code;
+  await load();
 };
 $('icao').addEventListener('keydown',e=>{if(e.key==='Enter')load()});
 
 let fields=store.get('terrains',[]);if(!Array.isArray(fields))fields=[];
+// Migration des anciens favoris : on conserve le code terrain, sans mémoriser le QFU.
+fields=fields.map(f=>({n:String(f?.n||'').trim().toUpperCase().slice(0,4)}))
+  .filter(f=>/^[A-Z]{4}$/.test(f.n));
+store.set('terrains',fields);
 function draw(){
   const l=$('list');l.innerHTML='';
   const sel=$('favs');sel.innerHTML='';
   sel.add(new Option(fields.length?'Mes terrains favoris':'Aucun favori enregistré',''));
-  const seen=new Set();
-  fields.forEach((f,i)=>{const c=f.n.trim().toUpperCase().match(/^[A-Z]{4}\b/),k=c?c[0]:f.n;if(!seen.has(k)){seen.add(k);sel.add(new Option(k,String(i)))}});
+  fields.forEach((f,i)=>sel.add(new Option(f.n,String(i))));
   fields.forEach((f,i)=>{
     const w=document.createElement('span');w.style.display='flex';
-    const b=document.createElement('button');b.type='button';b.textContent=f.n+' · '+f.q;b.onclick=()=>{$('rwy').value=f.q;const c=f.n.trim().toUpperCase().match(/^[A-Z]{4}\b/);$('icao').value=c?c[0]:'';autoQFU();calc()};
+    const b=document.createElement('button');b.type='button';b.textContent=f.n;
+    b.onclick=()=>{$('icao').value=f.n;load()};
     const x=document.createElement('button');x.type='button';x.textContent='×';x.setAttribute('aria-label','Supprimer '+f.n);x.onclick=()=>{fields.splice(i,1);store.set('terrains',fields);draw()};
     w.append(b,x);l.append(w);
   });
 }
+$('name').addEventListener('input',()=>{$('name').value=$('name').value.toUpperCase().replace(/[^A-Z]/g,'').slice(0,4)});
 $('add').onclick=()=>{
-  const n=$('name').value.trim(),q=$('rwy').value.trim();
-  if(!n||heading(q)===null){$('name').placeholder='Nom + piste valide requis';return}
-  fields.push({n,q});store.set('terrains',fields);$('name').value='';draw();
+  const n=$('name').value.trim().toUpperCase();
+  if(!/^[A-Z]{4}$/.test(n)){$('name').placeholder='Saisissez un code OACI à 4 lettres';return}
+  if(!fields.some(f=>f.n===n))fields.push({n});
+  store.set('terrains',fields);$('name').value='';draw();
 };
 $('clr').onclick=()=>{manual=true;$('ends').textContent='';$('metar').value='';$('mstat').textContent='';['dir','spd','gst','v1','v2','dec'].forEach(i=>$(i).value='');calc()};
 const lim=store.get('limites',{});$('lx').value=lim.lx||'';$('lt').value=lim.lt||'';
