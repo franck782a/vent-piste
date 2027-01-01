@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vent piste</title>
+<title>Wind Check</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Vent piste">
+<meta name="apple-mobile-web-app-title" content="Wind Check">
 <meta name="claude:search" content="Calculateur de composantes de vent sur une piste. On saisit le QFU, la direction et la force du vent et la rafale, et la page donne les composantes de face, arrière et de travers. Aussi appelé calculateur de vent traversier.">
 <style>
 :root{--bg:#f2f4f7;--card:#fff;--fg:#111827;--mut:#5b6472;--line:#d5dae2;--acc:#1d4ed8;--bad:#b91c1c;--badbg:#fee2e2;color-scheme:light dark}
@@ -28,9 +28,10 @@ button{font:600 15px system-ui;padding:10px 14px;border:1px solid var(--line);bo
 <body>
 <main>
 <section>
-<h1>Vent piste</h1>
+<h1>Wind Check</h1>
 <p id="net" class="note" role="status" style="margin:0 0 8px;font-weight:600"></p>
-<style>.in{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px}.in label{white-space:nowrap;font-size:12px}.in input{padding:7px 4px;text-align:center;font-size:20px}
+<style>.net-dot{font-size:1.15em;vertical-align:-1px}.net-dot.online{color:#16a34a}.net-dot.offline{color:#dc2626}
+.in{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px}.in label{white-space:nowrap;font-size:12px}.in input{padding:7px 4px;text-align:center;font-size:20px}
 .row{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:8px;align-items:center}
 #live div{border:1px solid var(--line);border-radius:10px;padding:6px 8px;margin:6px 0;font-variant-numeric:tabular-nums}
 #live span,#live small{display:block;font-size:12px;color:var(--mut)}#live b{font-size:34px;line-height:1.1}#live em{display:block;font-style:normal;font-weight:700;font-size:16px}
@@ -50,7 +51,7 @@ button{font:600 15px system-ui;padding:10px 14px;border:1px solid var(--line);bo
 <div style="display:flex;gap:6px;margin-bottom:6px"><div style="position:relative;flex:1;min-width:0"><input id="icao" aria-label="Code OACI" placeholder="Code OACI : LFKC" maxlength="4" autocomplete="off" autocapitalize="characters" style="font-size:18px;min-width:0;padding-right:46px"><span aria-hidden="true" style="position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--acc);font-size:20px;pointer-events:none">▾</span><select id="favs" aria-label="Terrains favoris" style="position:absolute;right:0;top:0;width:46px;height:100%;opacity:0;font-size:16px"></select></div><button type="button" id="load" style="white-space:nowrap">Charger</button></div>
 <div id="ends" style="display:flex;gap:6px;flex-wrap:wrap"></div>
 <div style="display:flex;gap:6px"><input id="metar" aria-label="Coller un METAR" placeholder="Coller un METAR" autocomplete="off" autocapitalize="characters" style="font-size:16px;min-width:0"></div>
-<p id="mstat" class="note" role="status" style="margin:4px 0 8px"></p>
+<p id="taf" class="note" role="status" style="margin:6px 0 10px;overflow-wrap:anywhere;line-height:1.5"></p>
 <div class="row">
 <svg id="dial" viewBox="-130 -130 260 260" tabindex="0" role="slider" aria-label="Orientation de la piste" aria-valuemin="1" aria-valuemax="360">
 <circle r="128" fill="transparent"/><circle r="112" fill="none" stroke="var(--line)"/>
@@ -262,80 +263,98 @@ function autoQFU(){
   }
   if(!best)return null;
   $('rwy').value=String(best.q).padStart(3,'0');
-  $('mstat').dataset.runwaySource='OurAirports';
   return best.q;
 }
 async function autoSelectRunway(code){
-  const say=m=>$('mstat').textContent=m;
   try{
-    say(($('mstat').textContent||'')+' · recherche des pistes…');
     await ensureRunways();
     if($('icao').value.trim().toUpperCase()!==code||!$('dir').value)return;
     const q=autoQFU();
-    if(q===null){say(($('mstat').textContent||'').replace(' · recherche des pistes…','')+' · pistes non trouvées dans la base : sélection manuelle nécessaire.');return}
-    const rw=runwayDB[code].find(x=>x.q===q);
-    say(($('mstat').textContent||'').replace(' · recherche des pistes…','').replace(' · vérifiez la piste','')+' · QFU '+String(q).padStart(3,'0')+' sélectionné (meilleure composante de face estimée, à confirmer).');
-    calc();
-  }catch(e){say(($('mstat').textContent||'').replace(' · recherche des pistes…','')+' · base des pistes indisponible : sélection manuelle nécessaire.');}
+    if(q!==null)calc();
+  }catch(e){
+    // La sélection automatique reste indisponible si la base des pistes ne répond pas.
+  }
 }
+
 function readMetar(auto){
   auto=auto===true;
   if(!auto)$('ends').textContent='';
-  const t=$('metar').value.toUpperCase().replace(/\s+/g,' ').trim(),say=m=>$('mstat').textContent=m;
+  const t=$('metar').value.toUpperCase().replace(/\\s+/g,' ').trim();
   ['dir','spd','gst','v1','v2'].forEach(i=>$(i).value='');
-  if(!t){say('');return calc()}
-  const now=t.split(/ (?:TEMPO|BECMG|NOSIG|RMK)\b/)[0];
-  const w=now.match(/(?:^| )(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)(?= |=|$)/);
-  if(/\bTAF\b/.test(t)||!w){say('METAR non reconnu : vent absent ou illisible.');return calc()}
+  if(!t)return calc();
+  const now=t.split(/ (?:TEMPO|BECMG|NOSIG|RMK)\\b/)[0];
+  const w=now.match(/(?:^| )(\\d{3}|VRB)(\\d{2,3})(?:G(\\d{2,3}))?(KT|MPS)(?= |=|$)/);
+  if(/\\bTAF\\b/.test(t)||!w)return calc();
   const k=w[4]==='MPS'?1.94384:1,kt=v=>String(Math.round(+v*k));
   const icao=(now.match(/^(?:METAR |SPECI )?(?:COR )?([A-Z]{4}) /)||[])[1];
-  const time=now.match(/\b(\d\d)(\d\d)(\d\d)Z\b/);
-  let info=icao||'Terrain ?';
-  if(time){
-    const d=new Date();let o=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),+time[1],+time[2],+time[3]);
-    if(o>Date.now()+36e5)o=Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,+time[1],+time[2],+time[3]);
-    const age=Math.round((Date.now()-o)/6e4);
-    info+=' · '+time[2]+time[3]+'Z'+(age>60?' · ATTENTION : METAR ancien':'');
-  }else info+=' · heure absente';
   $('spd').value=kt(w[2]);if(w[3])$('gst').value=kt(w[3]);
-  if(w[1]==='VRB'){say(info+' · vent VRB : saisissez une direction.');return calc()}
+  if(w[1]==='VRB')return calc();
   $('dir').value=w[1];
-  const v=now.match(/ (\d{3})V(\d{3})\b/);if(v){$('v1').value=v[1];$('v2').value=v[2]}
-  const dec=Number($('dec').value.trim().replace(',','.').replace('−','-'))||0;
-  info+=$('dec').value.trim()?' · déclinaison appliquée':' · vent vrai, déclinaison non renseignée';
+  const v=now.match(/ (\\d{3})V(\\d{3})\\b/);if(v){$('v1').value=v[1];$('v2').value=v[2]}
   if(!auto){
     if(icao)$('icao').value=icao;
-    const q=autoQFU();
-    info+=q===null?' · vérifiez la piste':' · QFU '+String(q).padStart(3,'0')+' (le plus face au vent, à confirmer)';
+    autoQFU();
   }
-  say(info);calc();
+  calc();
 }
+
 $('metar').addEventListener('input',readMetar);
 
 // Chargement du METAR par code OACI (metars.eu), seulement avec une connexion
 let seq=0,manual=false;
+async function loadTAF(code,request){
+  const box=$('taf');
+  box.textContent='Chargement du TAF…';
+  try{
+    const c=new AbortController(),timer=setTimeout(()=>c.abort(),10000);
+    const res=await fetch('https://metars.eu/api/tafs/'+encodeURIComponent(code),{
+      cache:'no-store',signal:c.signal
+    });
+    let data=null;
+    if(res.ok)data=await res.json();
+    clearTimeout(timer);
+    const findRaw=(v,d=0)=>{
+      if(d>7||!v||typeof v!=='object')return null;
+      if(typeof v.rawText==='string'&&/\\bTAF\\b/.test(v.rawText))return v.rawText;
+      if(Array.isArray(v)){for(const x of v){const found=findRaw(x,d+1);if(found)return found}}
+      else{for(const x of Object.values(v)){const found=findRaw(x,d+1);if(found)return found}}
+      return null;
+    };
+    const raw=findRaw(data);
+    if(request!==seq||$('icao').value.trim().toUpperCase()!==code)return;
+    box.textContent=raw||'TAF indisponible pour ce terrain.';
+  }catch(e){
+    if(request===seq)box.textContent='TAF indisponible (connexion ou service météo).';
+  }
+}
 async function load(){
-  const code=$('icao').value.trim().toUpperCase(),say=m=>$('mstat').textContent=m,me=++seq;
-  if(!/^[A-Z]{4}$/.test(code))return say('Code OACI : 4 lettres.');
+  const code=$('icao').value.trim().toUpperCase(),me=++seq;
+  if(!/^[A-Z]{4}$/.test(code))return;
   manual=false;
   ['dir','spd','gst','v1','v2','metar'].forEach(i=>$(i).value='');$('rwy').value='';$('ends').textContent='';calc();
-  if(!navigator.onLine)return say('Hors ligne : saisissez le vent à la main.');
-  say('Chargement de '+code+'…');
+  if(!navigator.onLine){
+    $('taf').textContent='TAF indisponible hors ligne.';
+    return;
+  }
+  const tafPromise=loadTAF(code,me);
   let raw=null;
   try{
-    const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
-    const res=await fetch('https://metars.eu/api/metars/'+code,{cache:'no-store',signal:c.signal});
+    const c=new AbortController(),timer=setTimeout(()=>c.abort(),10000);
+    const res=await fetch('https://metars.eu/api/metars/'+encodeURIComponent(code),{cache:'no-store',signal:c.signal});
     const find=(v,d=0)=>{if(d>5||!v||typeof v!=='object')return null;if(typeof v.rawText==='string')return v.rawText;for(const x of Object.values(v)){const f=find(x,d+1);if(f)return f}return null};
     if(res.ok)raw=find(await res.json());
-    clearTimeout(t);
+    clearTimeout(timer);
   }catch(e){}
   if(me!==seq||manual)return;
-  if(!raw||!raw.includes(code))return say('METAR non obtenu pour '+code+'. Saisissez le vent ou collez un METAR.');
-  $('metar').value=raw;readMetar();
-  // Le METAR est affiché immédiatement ; la recherche de pistes complète ensuite le QFU.
-  await autoSelectRunway(code);
+  if(raw&&raw.includes(code)){
+    $('metar').value=raw;
+    readMetar(true);
+    await autoSelectRunway(code);
+  }
+  await tafPromise;
 }
-function net(){$('net').textContent=navigator.onLine?'● En ligne':'○ Hors ligne : saisie manuelle';$('load').disabled=!navigator.onLine}
+
+function net(){const online=navigator.onLine;$('net').innerHTML='<span class="net-dot '+(online?'online':'offline')+'" aria-hidden="true">●</span> '+(online?'En ligne':'Hors ligne : saisie manuelle');$('load').disabled=!online}
 // Au retour de la connexion ou à la réouverture : actualise, sauf si un vent a été saisi à la main
 function refresh(){net();if(navigator.onLine&&!manual&&$('icao').value.trim().length===4)load()}
 addEventListener('online',refresh);addEventListener('offline',net);
@@ -378,7 +397,7 @@ $('add').onclick=()=>{
   if(!fields.some(f=>f.n===n))fields.push({n});
   store.set('terrains',fields);$('name').value='';draw();
 };
-$('clr').onclick=()=>{manual=true;$('ends').textContent='';$('metar').value='';$('mstat').textContent='';['dir','spd','gst','v1','v2','dec'].forEach(i=>$(i).value='');calc()};
+$('clr').onclick=()=>{manual=true;$('ends').textContent='';$('metar').value='';['dir','spd','gst','v1','v2','dec'].forEach(i=>$(i).value='');calc()};
 const lim=store.get('limites',{});$('lx').value=lim.lx||'';$('lt').value=lim.lt||'';
 IDS.forEach(i=>$(i).addEventListener('input',()=>{if(i==='dir'||i==='spd'||i==='dec')autoQFU();if(i==='lx'||i==='lt')store.set('limites',{lx:$('lx').value,lt:$('lt').value});calc()}));
 
