@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wind Check</title>
+<title>Windcheck</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Wind Check">
+<meta name="apple-mobile-web-app-title" content="Windcheck">
 <meta name="claude:search" content="Calculateur de composantes de vent sur une piste. On saisit le QFU, la direction et la force du vent et la rafale, et la page donne les composantes de face, arrière et de travers. Aussi appelé calculateur de vent traversier.">
 <style>
 :root{--bg:#f2f4f7;--card:#fff;--fg:#111827;--mut:#5b6472;--line:#d5dae2;--acc:#1d4ed8;--bad:#b91c1c;--badbg:#fee2e2;color-scheme:light dark}
@@ -28,10 +28,9 @@ button{font:600 15px system-ui;padding:10px 14px;border:1px solid var(--line);bo
 <body>
 <main>
 <section>
-<h1>Wind Check</h1>
+<h1>Windcheck</h1>
 <p id="net" class="note" role="status" style="margin:0 0 8px;font-weight:600"></p>
-<style>.net-dot{font-size:1.15em;vertical-align:-1px}.net-dot.online{color:#16a34a}.net-dot.offline{color:#dc2626}
-.in{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px}.in label{white-space:nowrap;font-size:12px}.in input{padding:7px 4px;text-align:center;font-size:20px}
+<style>.in{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px}.in label{white-space:nowrap;font-size:12px}.in input{padding:7px 4px;text-align:center;font-size:20px}
 .row{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:8px;align-items:center}
 #live div{border:1px solid var(--line);border-radius:10px;padding:6px 8px;margin:6px 0;font-variant-numeric:tabular-nums}
 #live span,#live small{display:block;font-size:12px;color:var(--mut)}#live b{font-size:34px;line-height:1.1}#live em{display:block;font-style:normal;font-weight:700;font-size:16px}
@@ -50,8 +49,8 @@ button{font:600 15px system-ui;padding:10px 14px;border:1px solid var(--line);bo
 </style>
 <div style="display:flex;gap:6px;margin-bottom:6px"><div style="position:relative;flex:1;min-width:0"><input id="icao" aria-label="Code OACI" placeholder="Code OACI : LFKC" maxlength="4" autocomplete="off" autocapitalize="characters" style="font-size:18px;min-width:0;padding-right:46px"><span aria-hidden="true" style="position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--acc);font-size:20px;pointer-events:none">▾</span><select id="favs" aria-label="Terrains favoris" style="position:absolute;right:0;top:0;width:46px;height:100%;opacity:0;font-size:16px"></select></div><button type="button" id="load" style="white-space:nowrap">Charger</button></div>
 <div id="ends" style="display:flex;gap:6px;flex-wrap:wrap"></div>
-<div style="display:flex;gap:6px"><input id="metar" aria-label="Coller un METAR" placeholder="Coller un METAR" autocomplete="off" autocapitalize="characters" style="font-size:16px;min-width:0"></div>
-<p id="taf" class="note" role="status" style="margin:6px 0 10px;overflow-wrap:anywhere;line-height:1.5"></p>
+<div style="display:flex;gap:6px"><textarea id="metar" rows="1" aria-label="METAR" placeholder="Coller un METAR" autocomplete="off" autocapitalize="characters" spellcheck="false" style="width:100%;min-width:0;font:600 16px/1.35 system-ui;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit;resize:none;overflow:hidden"></textarea></div>
+<p id="mstat" class="note" role="status" style="margin:4px 0 8px"></p>
 <div class="row">
 <svg id="dial" viewBox="-130 -130 260 260" tabindex="0" role="slider" aria-label="Orientation de la piste" aria-valuemin="1" aria-valuemax="360">
 <circle r="128" fill="transparent"/><circle r="112" fill="none" stroke="var(--line)"/>
@@ -106,7 +105,7 @@ svg{display:block;margin:10px auto 0;width:220px;height:220px}
 
 <section>
 <h2>Mes terrains</h2>
-<div class="g"><input id="name" aria-label="Code OACI du terrain" placeholder="Code OACI (ex. LFPG)" maxlength="4" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase"><button type="button" id="add">Ajouter aux favoris</button></div>
+<div class="g"><input id="name" autocapitalize="characters" style="text-transform:uppercase" aria-label="Nom du terrain" placeholder="LFPG 27L" autocomplete="off"><button type="button" id="add">Enregistrer la piste saisie</button></div>
 <div id="list" style="display:flex;flex-wrap:wrap;gap:8px"></div>
 <p class="note">Touchez un terrain pour le charger. La liste reste sur cet appareil seulement.</p>
 </section>
@@ -135,8 +134,10 @@ function live(c,lx,lt){
   $('live').innerHTML=box(tail?'Arrière':'De face',along(m),g?along(g):null,'&nbsp;',tail&&over(along(g||m),lt))
     +box('Travers',r(m.x),g?r(g.x):null,side,over(r((g||m).x),lx));
 }
+function fitMetar(){const t=$('metar');if(!t.style)return;t.style.height='auto';if(t.scrollHeight)t.style.height=t.scrollHeight+2+'px'}
+addEventListener('resize',fitMetar);
 function calc(){
-  paint();
+  paint();fitMetar();
   const out=$('out'),msg=$('msg');out.innerHTML='';$('head').textContent='Composantes';
   const fail=t=>{msg.textContent=t;live([])};
   const rwy=heading($('rwy').value),dir=int($('dir').value,360),spd=int($('spd').value,199);
@@ -196,165 +197,84 @@ dial.addEventListener('pointermove',e=>{if(!grab)return;const b=bearing(e);grab.
 dial.addEventListener('keydown',e=>{const k={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[e.key];if(k){e.preventDefault();setQ(ang+k)}});
 $('ticks').innerHTML=Array.from({length:36},(_,i)=>'<g transform="rotate('+i*10+')"><path d="M0 -112V-'+(i%3?108:105)+'" stroke="var(--mut)"/></g>').join('');
 
-// Base mondiale des pistes OurAirports (données communautaires, indicatives).
-// Les caps de piste sont comparés au vent METAR en degrés vrais. Le QFU affiché
-// vient du numéro publié de l'extrémité (valeur magnétique nominale).
-let runwayDB=null, runwayDBPromise=null;
-const RUNWAYS_URL='https://davidmegginson.github.io/ourairports-data/runways.csv';
-function csvRow(line){
-  const out=[];let v='',quoted=false;
-  for(let i=0;i<line.length;i++){
-    const c=line[i];
-    if(c==='"'&&quoted&&line[i+1]==='"'){v+='"';i++}
-    else if(c==='"')quoted=!quoted;
-    else if(c===','&&!quoted){out.push(v);v=''}
-    else v+=c;
-  }
-  out.push(v);return out;
-}
-function runwayMap(csv){
-  const lines=csv.split(/\r?\n/);if(!lines.length)throw Error('CSV vide');
-  const h=csvRow(lines.shift()),ix=Object.fromEntries(h.map((x,i)=>[x,i])),map={};
-  const val=(a,k)=>a[ix[k]]??'';
-  for(const line of lines){
-    if(!line)continue;const a=csvRow(line),code=val(a,'airport_ident').toUpperCase();
-    if(!/^[A-Z]{4}$/.test(code)||val(a,'closed')==='1'||val(a,'surface')==='WATER')continue;
-    for(const side of ['le','he']){
-      const ident=val(a,side+'_ident').toUpperCase(),m=ident.match(/^(\d{2})[LCR]?$/);
-      const rawHeading=val(a,side+'_heading_degT');
-      const hd=rawHeading===''?NaN:Number(rawHeading);
-      if(!m||!Number.isFinite(hd)||hd<0||hd>360)continue;
-      const n=Number(m[1]);if(n<1||n>36)continue;
-      const item={q:n*10===360?360:n*10,trueHeading:hd%360,ident};
-      (map[code]??=[]).push(item);
-    }
-  }
-  for(const code in map){
-    const seen=new Set();map[code]=map[code].filter(x=>{const k=x.ident+'|'+x.trueHeading;if(seen.has(k))return false;seen.add(k);return true});
-  }
-  return map;
-}
-function idbOpen(){return new Promise((resolve,reject)=>{
-  if(!('indexedDB' in window))return reject(Error('Stockage local indisponible'));
-  const req=indexedDB.open('vent-piste-data',1);
-  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('data'))req.result.createObjectStore('data')};
-  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||Error('IndexedDB indisponible'));
-})}
-async function idbGet(){const db=await idbOpen();return new Promise((resolve,reject)=>{const r=db.transaction('data').objectStore('data').get('runways');r.onsuccess=()=>{db.close();resolve(r.result||null)};r.onerror=()=>{db.close();reject(r.error)}})}
-async function idbPut(value){const db=await idbOpen();return new Promise((resolve,reject)=>{const tx=db.transaction('data','readwrite');tx.objectStore('data').put(value,'runways');tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)}})}
-async function ensureRunways(){
-  if(runwayDB)return runwayDB;if(runwayDBPromise)return runwayDBPromise;
-  runwayDBPromise=(async()=>{
-    try{runwayDB=await idbGet();if(runwayDB)return runwayDB}catch(e){}
-    const res=await fetch(RUNWAYS_URL,{cache:'no-store'});if(!res.ok)throw Error('Base des pistes inaccessible');
-    const map=runwayMap(await res.text());if(!Object.keys(map).length)throw Error('Base des pistes illisible');
-    runwayDB=map;try{await idbPut(map)}catch(e){}return runwayDB;
-  })();
-  try{return await runwayDBPromise}finally{runwayDBPromise=null}
-}
+// QFU le plus face au vent : parmi les pistes du terrain, sinon entre les deux sens de la piste affichée
+let known={code:'',q:[]};
 function autoQFU(){
-  const dir=int($('dir').value,360),spd=int($('spd').value,199),code=$('icao').value.trim().toUpperCase();
-  if(dir===null||spd===null||code.length!==4||!runwayDB?.[code]?.length)return null;
-  const candidates=runwayDB[code],windTrue=dir;
-  let best=null,bestHead=-Infinity;
-  for(const rw of candidates){
-    const head=spd*Math.cos((windTrue-rw.trueHeading)*R);
-    if(head>bestHead){bestHead=head;best=rw}
+  const dir=int($('dir').value,360),spd=int($('spd').value,199);
+  if(dir===null||!spd)return null;
+  const dec=Number($('dec').value.trim().replace(',','.').replace('−','-'))||0;
+  const code=$('icao').value.trim().toUpperCase();
+  const back=q=>(q+180)%360||360;
+  let list=[];
+  if(code.length===4){
+    list=known.code===code?known.q.slice():[];
+    if(!list.length)fields.filter(f=>f.n.toUpperCase().startsWith(code)).forEach(f=>{const q=heading(f.q);if(q!==null)list.push(q,back(q))});
   }
-  if(!best)return null;
-  $('rwy').value=String(best.q).padStart(3,'0');
-  return best.q;
+  const cur=heading($('rwy').value);
+  if(!list.length&&cur!==null)list=[cur,back(cur)];
+  if(!list.length)return null;
+  const head=q=>Math.round(comp(q,dir-dec,spd).h*10)/10;
+  let best=list.includes(cur)?cur:list[0];
+  list.forEach(q=>{if(head(q)>head(best))best=q});
+  $('rwy').value=String(best).padStart(3,'0');
+  return best;
 }
-async function autoSelectRunway(code){
-  try{
-    await ensureRunways();
-    if($('icao').value.trim().toUpperCase()!==code||!$('dir').value)return;
-    const q=autoQFU();
-    if(q!==null)calc();
-  }catch(e){
-    // La sélection automatique reste indisponible si la base des pistes ne répond pas.
-  }
-}
-
 function readMetar(auto){
   auto=auto===true;
   if(!auto)$('ends').textContent='';
-  const t=$('metar').value.toUpperCase().replace(/\s+/g,' ').trim();
+  const t=$('metar').value.toUpperCase().replace(/\s+/g,' ').trim(),say=m=>$('mstat').textContent=m;
   ['dir','spd','gst','v1','v2'].forEach(i=>$(i).value='');
-  if(!t)return calc();
+  if(!t){say('');return calc()}
   const now=t.split(/ (?:TEMPO|BECMG|NOSIG|RMK)\b/)[0];
   const w=now.match(/(?:^| )(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)(?= |=|$)/);
-  if(/\bTAF\b/.test(t)||!w)return calc();
+  if(/\bTAF\b/.test(t)||!w){say('METAR non reconnu : vent absent ou illisible.');return calc()}
   const k=w[4]==='MPS'?1.94384:1,kt=v=>String(Math.round(+v*k));
   const icao=(now.match(/^(?:METAR |SPECI )?(?:COR )?([A-Z]{4}) /)||[])[1];
+  const time=now.match(/\b(\d\d)(\d\d)(\d\d)Z\b/);
+  let info=icao||'Terrain ?';
+  if(time){
+    const d=new Date();let o=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),+time[1],+time[2],+time[3]);
+    if(o>Date.now()+36e5)o=Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,+time[1],+time[2],+time[3]);
+    const age=Math.round((Date.now()-o)/6e4);
+    info+=' · '+time[2]+time[3]+'Z'+(age>60?' · ATTENTION : METAR ancien':'');
+  }else info+=' · heure absente';
   $('spd').value=kt(w[2]);if(w[3])$('gst').value=kt(w[3]);
-  if(w[1]==='VRB')return calc();
+  if(w[1]==='VRB'){say(info+' · vent VRB : saisissez une direction.');return calc()}
   $('dir').value=w[1];
   const v=now.match(/ (\d{3})V(\d{3})\b/);if(v){$('v1').value=v[1];$('v2').value=v[2]}
+  const dec=Number($('dec').value.trim().replace(',','.').replace('−','-'))||0;
+  info+=$('dec').value.trim()?' · déclinaison appliquée':' · vent vrai, déclinaison non renseignée';
   if(!auto){
     if(icao)$('icao').value=icao;
-    autoQFU();
+    const q=autoQFU();
+    info+=q===null?' · vérifiez la piste':' · QFU '+String(q).padStart(3,'0')+' (le plus face au vent, à confirmer)';
   }
-  calc();
+  say(info);calc();
 }
-
 $('metar').addEventListener('input',readMetar);
 
 // Chargement du METAR par code OACI (metars.eu), seulement avec une connexion
 let seq=0,manual=false;
-async function loadTAF(code,request){
-  const box=$('taf');
-  box.textContent='Chargement du TAF…';
-  try{
-    const c=new AbortController(),timer=setTimeout(()=>c.abort(),10000);
-    const res=await fetch('https://metars.eu/api/tafs/'+encodeURIComponent(code),{
-      cache:'no-store',signal:c.signal
-    });
-    let data=null;
-    if(res.ok)data=await res.json();
-    clearTimeout(timer);
-    const findRaw=(v,d=0)=>{
-      if(d>7||!v||typeof v!=='object')return null;
-      if(typeof v.rawText==='string'&&/\bTAF\b/.test(v.rawText))return v.rawText;
-      if(Array.isArray(v)){for(const x of v){const found=findRaw(x,d+1);if(found)return found}}
-      else{for(const x of Object.values(v)){const found=findRaw(x,d+1);if(found)return found}}
-      return null;
-    };
-    const raw=findRaw(data);
-    if(request!==seq||$('icao').value.trim().toUpperCase()!==code)return;
-    box.textContent=raw||'TAF indisponible pour ce terrain.';
-  }catch(e){
-    if(request===seq)box.textContent='TAF indisponible (connexion ou service météo).';
-  }
-}
 async function load(){
-  const code=$('icao').value.trim().toUpperCase(),me=++seq;
-  if(!/^[A-Z]{4}$/.test(code))return;
+  const code=$('icao').value.trim().toUpperCase(),say=m=>$('mstat').textContent=m,me=++seq;
+  if(!/^[A-Z]{4}$/.test(code))return say('Code OACI : 4 lettres.');
   manual=false;
   ['dir','spd','gst','v1','v2','metar'].forEach(i=>$(i).value='');$('rwy').value='';$('ends').textContent='';calc();
-  if(!navigator.onLine){
-    $('taf').textContent='TAF indisponible hors ligne.';
-    return;
-  }
-  const tafPromise=loadTAF(code,me);
+  if(!navigator.onLine)return say('Hors ligne : saisissez le vent à la main.');
+  say('Chargement de '+code+'…');
   let raw=null;
   try{
-    const c=new AbortController(),timer=setTimeout(()=>c.abort(),10000);
-    const res=await fetch('https://metars.eu/api/metars/'+encodeURIComponent(code),{cache:'no-store',signal:c.signal});
+    const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+    const res=await fetch('https://metars.eu/api/metars/'+code,{cache:'no-store',signal:c.signal});
     const find=(v,d=0)=>{if(d>5||!v||typeof v!=='object')return null;if(typeof v.rawText==='string')return v.rawText;for(const x of Object.values(v)){const f=find(x,d+1);if(f)return f}return null};
     if(res.ok)raw=find(await res.json());
-    clearTimeout(timer);
+    clearTimeout(t);
   }catch(e){}
   if(me!==seq||manual)return;
-  if(raw&&raw.includes(code)){
-    $('metar').value=raw;
-    readMetar(true);
-    await autoSelectRunway(code);
-  }
-  await tafPromise;
+  if(!raw||!raw.includes(code))return say('METAR non obtenu pour '+code+'. Saisissez le vent ou collez un METAR.');
+  $('metar').value=raw;readMetar();
 }
-
-function net(){const online=navigator.onLine;$('net').innerHTML='<span class="net-dot '+(online?'online':'offline')+'" aria-hidden="true">●</span> '+(online?'En ligne':'Hors ligne : saisie manuelle');$('load').disabled=!online}
+function net(){$('net').innerHTML='<span aria-hidden="true" style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;background:'+(navigator.onLine?'#16a34a':'#dc2626')+'"></span>'+(navigator.onLine?'En ligne':'Hors ligne : saisie manuelle');$('load').disabled=!navigator.onLine}
 // Au retour de la connexion ou à la réouverture : actualise, sauf si un vent a été saisi à la main
 function refresh(){net();if(navigator.onLine&&!manual&&$('icao').value.trim().length===4)load()}
 addEventListener('online',refresh);addEventListener('offline',net);
@@ -365,39 +285,34 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 $('load').onclick=load;
 $('favs').onchange=async()=>{
   const v=$('favs').value;$('favs').value='';if(v==='')return;
-  const code=fields[+v]?.n;
-  if(!code)return;
-  $('icao').value=code;
-  await load();
+  const f=fields[+v],c=f.n.trim().toUpperCase().match(/^[A-Z]{4}\b/);
+  if(c){$('icao').value=c[0];await load();if($('icao').value!==c[0])return}
+  else{$('icao').value='';$('mstat').textContent=f.n}
+  if(!$('rwy').value){$('rwy').value=f.q;autoQFU();calc()}
 };
 $('icao').addEventListener('keydown',e=>{if(e.key==='Enter')load()});
 
 let fields=store.get('terrains',[]);if(!Array.isArray(fields))fields=[];
-// Migration des anciens favoris : on conserve le code terrain, sans mémoriser le QFU.
-fields=fields.map(f=>({n:String(f?.n||'').trim().toUpperCase().slice(0,4)}))
-  .filter(f=>/^[A-Z]{4}$/.test(f.n));
-store.set('terrains',fields);
+fields.forEach(f=>f.n=String(f.n).toUpperCase());
 function draw(){
   const l=$('list');l.innerHTML='';
   const sel=$('favs');sel.innerHTML='';
   sel.add(new Option(fields.length?'Mes terrains favoris':'Aucun favori enregistré',''));
-  fields.forEach((f,i)=>sel.add(new Option(f.n,String(i))));
+  const seen=new Set();
+  fields.forEach((f,i)=>{const c=f.n.trim().toUpperCase().match(/^[A-Z]{4}\b/),k=c?c[0]:f.n;if(!seen.has(k)){seen.add(k);sel.add(new Option(k,String(i)))}});
   fields.forEach((f,i)=>{
     const w=document.createElement('span');w.style.display='flex';
-    const b=document.createElement('button');b.type='button';b.textContent=f.n;
-    b.onclick=()=>{$('icao').value=f.n;load()};
+    const b=document.createElement('button');b.type='button';b.textContent=f.n+' · '+f.q;b.onclick=()=>{$('rwy').value=f.q;const c=f.n.trim().toUpperCase().match(/^[A-Z]{4}\b/);$('icao').value=c?c[0]:'';autoQFU();calc()};
     const x=document.createElement('button');x.type='button';x.textContent='×';x.setAttribute('aria-label','Supprimer '+f.n);x.onclick=()=>{fields.splice(i,1);store.set('terrains',fields);draw()};
     w.append(b,x);l.append(w);
   });
 }
-$('name').addEventListener('input',()=>{$('name').value=$('name').value.toUpperCase().replace(/[^A-Z]/g,'').slice(0,4)});
 $('add').onclick=()=>{
-  const n=$('name').value.trim().toUpperCase();
-  if(!/^[A-Z]{4}$/.test(n)){$('name').placeholder='Saisissez un code OACI à 4 lettres';return}
-  if(!fields.some(f=>f.n===n))fields.push({n});
-  store.set('terrains',fields);$('name').value='';draw();
+  const n=$('name').value.trim().toUpperCase(),q=$('rwy').value.trim();
+  if(!n||heading(q)===null){$('name').placeholder='Nom + piste valide requis';return}
+  fields.push({n,q});store.set('terrains',fields);$('name').value='';draw();
 };
-$('clr').onclick=()=>{manual=true;$('ends').textContent='';$('metar').value='';['dir','spd','gst','v1','v2','dec'].forEach(i=>$(i).value='');calc()};
+$('clr').onclick=()=>{manual=true;$('ends').textContent='';$('metar').value='';$('mstat').textContent='';['dir','spd','gst','v1','v2','dec'].forEach(i=>$(i).value='');calc()};
 const lim=store.get('limites',{});$('lx').value=lim.lx||'';$('lt').value=lim.lt||'';
 IDS.forEach(i=>$(i).addEventListener('input',()=>{if(i==='dir'||i==='spd'||i==='dec')autoQFU();if(i==='lx'||i==='lt')store.set('limites',{lx:$('lx').value,lt:$('lt').value});calc()}));
 

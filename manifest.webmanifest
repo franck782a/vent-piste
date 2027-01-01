@@ -1,6 +1,6 @@
 {
- "name": "Wind Check",
- "short_name": "Wind Check",
+ "name": "Windcheck",
+ "short_name": "Windcheck",
  "start_url": "./",
  "display": "standalone",
  "background_color": "#0b0f17",
