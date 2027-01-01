@@ -110,6 +110,26 @@ svg{display:block;margin:10px auto 0;width:220px;height:220px}
 <b>Aide au calcul personnelle, non certifiée.</b> Vérifiez avec vos documents et procédures opérationnelles, qui font foi (prise en compte de la rafale, limites, état de piste). Valeurs arrondies au nœud le plus proche.
 </section>
 </main>
+<style>
+@media (min-width:700px) and (min-height:600px){
+body{padding:16px;font-size:19px}
+body main{max-width:none;width:100%;grid-template-columns:minmax(0,1fr);gap:16px}
+body section{padding:20px}
+body h1{font-size:30px}body h2{font-size:21px}body .note{font-size:16px}
+body .in{gap:12px}body .in label{font-size:16px}body .in input{font-size:30px;padding:10px 6px}
+body #icao,body #metar,body button{font-size:21px!important}body #star{font-size:30px!important}
+body .row{gap:20px}body #dial{max-width:520px}
+body #live div{padding:16px 18px;margin:12px 0}body #live span,body #live small{font-size:18px}body #live b{font-size:64px}body #live em{font-size:26px}
+body .step output{font-size:40px}
+body td b{font-size:36px}body th{font-size:17px}
+}
+@media (min-width:1000px) and (min-height:600px) and (orientation:landscape){
+body main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start}
+body main>section:first-child{grid-row:1 / span 2}
+body #dial{max-width:max(280px,min(100%,calc(100vh - 500px)))}
+}
+</style>
+
 <script>
 const $=i=>document.getElementById(i);
 const IDS=['rwy','dir','spd','gst','v1','v2','dec','lx','lt'];
