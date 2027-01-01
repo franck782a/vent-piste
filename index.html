@@ -279,18 +279,18 @@ async function autoSelectRunway(code){
 function readMetar(auto){
   auto=auto===true;
   if(!auto)$('ends').textContent='';
-  const t=$('metar').value.toUpperCase().replace(/\\s+/g,' ').trim();
+  const t=$('metar').value.toUpperCase().replace(/\s+/g,' ').trim();
   ['dir','spd','gst','v1','v2'].forEach(i=>$(i).value='');
   if(!t)return calc();
-  const now=t.split(/ (?:TEMPO|BECMG|NOSIG|RMK)\\b/)[0];
-  const w=now.match(/(?:^| )(\\d{3}|VRB)(\\d{2,3})(?:G(\\d{2,3}))?(KT|MPS)(?= |=|$)/);
-  if(/\\bTAF\\b/.test(t)||!w)return calc();
+  const now=t.split(/ (?:TEMPO|BECMG|NOSIG|RMK)\b/)[0];
+  const w=now.match(/(?:^| )(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)(?= |=|$)/);
+  if(/\bTAF\b/.test(t)||!w)return calc();
   const k=w[4]==='MPS'?1.94384:1,kt=v=>String(Math.round(+v*k));
   const icao=(now.match(/^(?:METAR |SPECI )?(?:COR )?([A-Z]{4}) /)||[])[1];
   $('spd').value=kt(w[2]);if(w[3])$('gst').value=kt(w[3]);
   if(w[1]==='VRB')return calc();
   $('dir').value=w[1];
-  const v=now.match(/ (\\d{3})V(\\d{3})\\b/);if(v){$('v1').value=v[1];$('v2').value=v[2]}
+  const v=now.match(/ (\d{3})V(\d{3})\b/);if(v){$('v1').value=v[1];$('v2').value=v[2]}
   if(!auto){
     if(icao)$('icao').value=icao;
     autoQFU();
@@ -315,7 +315,7 @@ async function loadTAF(code,request){
     clearTimeout(timer);
     const findRaw=(v,d=0)=>{
       if(d>7||!v||typeof v!=='object')return null;
-      if(typeof v.rawText==='string'&&/\\bTAF\\b/.test(v.rawText))return v.rawText;
+      if(typeof v.rawText==='string'&&/\bTAF\b/.test(v.rawText))return v.rawText;
       if(Array.isArray(v)){for(const x of v){const found=findRaw(x,d+1);if(found)return found}}
       else{for(const x of Object.values(v)){const found=findRaw(x,d+1);if(found)return found}}
       return null;
