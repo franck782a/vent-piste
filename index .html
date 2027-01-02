@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Windcheck</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Windcheck">
+<meta name="claude:search" content="Calculateur de composantes de vent sur une piste. On saisit le QFU, la direction et la force du vent et la rafale, et la page donne les composantes de face, arrière et de travers. Aussi appelé calculateur de vent traversier.">
+<style>
+:root{--bg:#f2f4f7;--card:#fff;--fg:#111827;--mut:#5b6472;--line:#d5dae2;--acc:#1d4ed8;--bad:#b91c1c;--badbg:#fee2e2;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0f17;--card:#151b26;--fg:#f3f4f6;--mut:#9aa4b2;--line:#2b3444;--acc:#7aa2ff;--bad:#fca5a5;--badbg:#451a1a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 -apple-system,system-ui,sans-serif;padding:12px}
+main{max-width:900px;margin:auto;display:grid;gap:12px}
+@media(min-width:700px){main{grid-template-columns:1fr 1fr;align-items:start}}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+h1{font-size:20px;margin:0 0 10px}h2{font-size:15px;margin:0 0 8px}
+label{display:block;font-size:13px;color:var(--mut);margin-bottom:3px}
+input{width:100%;font:600 22px system-ui;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit}
+button{font:600 15px system-ui;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--acc)}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.note{font-size:13px;color:var(--mut)}
+</style>
+</head>
+<body>
+<nav id="tabs" role="tablist"><button type="button" role="tab" id="tabv" aria-selected="true">Vent</button><button type="button" role="tab" id="tabc" aria-selected="false">Carte</button></nav>
+<main>
+<section>
+<h1>Windcheck</h1>
+<p id="net" class="note" role="status" style="margin:0 0 8px;font-weight:600"></p>
+<style>.in{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px}.in label{white-space:nowrap;font-size:12px}.in input{padding:7px 4px;text-align:center;font-size:20px}
+.row{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:8px;align-items:center}
+#live div{border:1px solid var(--line);border-radius:10px;padding:6px 8px;margin:6px 0;font-variant-numeric:tabular-nums}
+#live span,#live small{display:block;font-size:12px;color:var(--mut)}#live b{font-size:34px;line-height:1.1}#live em{display:block;font-style:normal;font-weight:700;font-size:16px}
+#live .bad{background:var(--badbg)}#live .bad *{color:var(--bad)}</style>
+<div class="in">
+<div><label for="rwy">Piste / QFU</label><input id="rwy" inputmode="numeric" maxlength="3" autocomplete="off"></div>
+<div><label for="dir">Vent (°)</label><input id="dir" inputmode="numeric" maxlength="3" autocomplete="off"></div>
+<div><label for="spd">Force (kt)</label><input id="spd" inputmode="numeric" maxlength="3" autocomplete="off"></div>
+<div><label for="gst">Rafale (kt)</label><input id="gst" inputmode="numeric" maxlength="3" autocomplete="off"></div>
+</div>
+<style>
+#dial{display:block;width:100%;max-width:340px;height:auto;aspect-ratio:1;margin:0 auto;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#dial:focus{outline:none}#dial:focus-visible{outline:2px solid var(--acc);border-radius:50%}
+.step{display:flex;justify-content:center;align-items:center;margin:8px 0 12px}
+.step output{font:700 28px system-ui;font-variant-numeric:tabular-nums}
+</style>
+<div style="display:flex;gap:6px;margin-bottom:6px"><input id="icao" aria-label="Code OACI" placeholder="Code OACI : LFKC" maxlength="4" autocomplete="off" autocapitalize="characters" style="flex:1;min-width:0;font-size:18px;text-transform:uppercase">
+<button type="button" id="star" aria-label="Ajouter aux favoris" style="font-size:24px;line-height:1;padding:6px 12px">☆</button>
+<div style="position:relative;display:flex"><button type="button" tabindex="-1" aria-hidden="true" style="white-space:nowrap">Favoris ▾</button><select id="favs" aria-label="Terrains favoris" style="position:absolute;inset:0;width:100%;opacity:0;font-size:16px"></select></div></div>
+<div id="ends" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+<div style="display:flex;gap:6px"><textarea id="metar" rows="1" aria-label="METAR" placeholder="Coller un METAR" autocomplete="off" autocapitalize="characters" spellcheck="false" style="width:100%;min-width:0;font:600 16px/1.35 system-ui;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit;resize:none;overflow:hidden"></textarea></div>
+<p id="mstat" class="note" role="status" style="margin:4px 0 8px"></p>
+<div class="row">
+<svg id="dial" viewBox="-130 -130 260 260" tabindex="0" role="slider" aria-label="Orientation de la piste" aria-valuemin="1" aria-valuemax="360">
+<circle r="128" fill="transparent"/><circle r="112" fill="none" stroke="var(--line)"/>
+<g id="ticks" fill="var(--mut)" font-size="11" text-anchor="middle"></g>
+<g id="strip">
+<rect x="-30" y="-100" width="60" height="200" rx="2" fill="#3a3f47"/>
+<g stroke="#fff" fill="none">
+<path d="M-27 -97V97M27 -97V97" stroke-width="1.5"/>
+<path d="M0 -50V50" stroke-width="2.5" stroke-dasharray="14 9"/>
+<path d="M-15 82V96M15 82V96M-15 -96V-82M15 -96V-82" stroke-width="18" stroke-dasharray="3 3"/>
+</g>
+<g fill="#fff" font-family="system-ui,sans-serif" font-size="26" font-weight="700" text-anchor="middle">
+<text id="n1" y="76" fill="#facc15">36</text><text id="n2" y="76" transform="rotate(180)">18</text>
+</g>
+</g>
+<g id="wind"></g>
+<text y="-117" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">N</text>
+</svg>
+<div id="live" aria-live="off"></div>
+</div>
+<div class="step"><output id="qfu">QFU ---</output></div>
+<p class="note" style="text-align:center;margin-top:0">Faites tourner la piste avec le doigt. Le numéro en jaune est le seuil que vous utilisez.</p>
+<details>
+<summary>Options : variation, vent METAR, limites</summary>
+<div class="g" style="margin-top:10px">
+<div><label for="v1">Variable de (°)</label><input id="v1" inputmode="numeric" maxlength="3"></div>
+<div><label for="v2">à (°), sens horaire</label><input id="v2" inputmode="numeric" maxlength="3"></div>
+<div><label for="lx">Limite travers (kt)</label><input id="lx" inputmode="numeric" maxlength="2"></div>
+<div><label for="lt">Limite arrière (kt)</label><input id="lt" inputmode="numeric" maxlength="2"></div>
+</div>
+<p class="note">Vent METAR/TAF (vrai) : indiquez la déclinaison, Est positif, Ouest négatif. Laissez vide pour un vent tour ou ATIS (magnétique).</p>
+<input id="dec" aria-label="Déclinaison" placeholder="Déclinaison (°)" autocomplete="off">
+</details>
+<p><button type="button" id="clr">Effacer le vent</button></p>
+</section>
+
+<section aria-live="polite">
+<style>
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:9px 4px;border-bottom:1px solid var(--line);text-align:right}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td:first-child,th:first-child{text-align:left}
+td b{font-size:28px}
+.bad{background:var(--badbg);color:var(--bad)}
+svg{display:block;margin:10px auto 0;width:220px;height:220px}
+#msg{font-weight:600}
+</style>
+<h2 id="head">Composantes</h2>
+<p id="msg" class="note">Saisissez la piste, la direction et la force du vent.</p>
+<div id="out"></div>
+</section>
+
+
+<section class="note">
+<b>Aide au calcul personnelle, non certifiée.</b> Vérifiez avec vos documents et procédures opérationnelles, qui font foi (prise en compte de la rafale, limites, état de piste). Valeurs arrondies au nœud le plus proche.
+</section>
+</main>
+<div id="carte" hidden>
+<style>
+#tabs{display:flex;gap:8px;max-width:900px;margin:0 auto 10px}#tabs button{flex:1}#tabs [aria-selected=true]{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+#carte{position:relative}
+#map{display:block;width:100%;height:calc(100vh - 150px);height:calc(100dvh - 150px);background:var(--card);border:1px solid var(--line);border-radius:14px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#zoom{position:absolute;right:10px;top:10px;display:grid;gap:8px}#zoom button{background:var(--card);min-width:48px;font-size:22px!important}
+</style>
+<svg id="map" role="img" aria-label="Carte des terrains de France"><path id="fr" fill="var(--bg)" stroke="var(--mut)" vector-effect="non-scaling-stroke"/><g id="pts"></g></svg>
+<div id="zoom"><button type="button" id="zin" aria-label="Zoomer">+</button><button type="button" id="zout" aria-label="Dézoomer">−</button><button type="button" id="zall" aria-label="Toute la France">⌂</button></div>
+<p class="note" id="mapmsg" role="status"></p>
+</div>
+<style>
+@media (min-width:700px) and (min-height:600px){
+body{padding:16px;font-size:19px}
+body main{max-width:none;width:100%;grid-template-columns:minmax(0,1fr);gap:16px}
+body section{padding:20px}
+body h1{font-size:30px}body h2{font-size:21px}body .note{font-size:16px}
+body .in{gap:12px}body .in label{font-size:16px}body .in input{font-size:30px;padding:10px 6px}
+body #icao,body #metar,body button{font-size:21px!important}body #star{font-size:30px!important}
+body .row{gap:20px}body #dial{max-width:520px}
+body #live div{padding:16px 18px;margin:12px 0}body #live span,body #live small{font-size:18px}body #live b{font-size:64px}body #live em{font-size:26px}
+body .step output{font-size:40px}
+body td b{font-size:36px}body th{font-size:17px}
+}
+@media (min-width:1000px) and (min-height:600px) and (orientation:landscape){
+body main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start}
+body main>section:first-child{grid-row:1 / span 2}
+body #dial{max-width:max(280px,min(100%,calc(100vh - 500px)))}
+}
+</style>
+
+<script>
+const $=i=>document.getElementById(i);
+const IDS=['rwy','dir','spd','gst','v1','v2','dec','lx','lt'];
+const R=Math.PI/180;
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const int=(s,max)=>/^\d{1,3}$/.test(s.trim())&&+s<=max?+s:null;
+function heading(s){s=s.trim();if(!/^\d{1,3}$/.test(s))return null;const n=+s;if(s.length<3)return n>=1&&n<=36?n*10:null;return n<=360?n:null}
+function comp(rwy,dir,v){const a=(dir-rwy)*R;return{h:v*Math.cos(a),x:v*Math.sin(a)}}
+const r=v=>Math.round(Math.abs(v));
+
+function live(c,lx,lt){
+  const box=(title,val,gust,extra,over)=>'<div class="'+(over?'bad':'')+'"><span>'+title+'</span><b>'+val+'</b> <small style="display:inline">kt</small><em>'+(gust===null?'&nbsp;':'raf. '+gust)+'</em><small>'+extra+(over?' · limite dépassée':'')+'</small></div>';
+  if(!c.length){$('live').innerHTML=['De face','Travers'].map(t=>box(t,'–',null,'&nbsp;',false)).join('');return}
+  const [m,g]=c,tail=m.h<0&&r(m.h)>0;
+  const along=o=>tail?(o.h<0?r(o.h):0):(o.h>0?r(o.h):0);
+  const over=(v,l)=>l!==null&&v>l;
+  const side=r(m.x)?(m.x>0?'de droite →':'← de gauche'):'&nbsp;';
+  $('live').innerHTML=box(tail?'Arrière':'De face',along(m),g?along(g):null,'&nbsp;',tail&&over(along(g||m),lt))
+    +box('Travers',r(m.x),g?r(g.x):null,side,over(r((g||m).x),lx));
+}
+function fitMetar(){const t=$('metar');if(!t.style)return;t.style.height='auto';if(t.scrollHeight)t.style.height=t.scrollHeight+2+'px'}
+addEventListener('resize',fitMetar);
+function calc(){
+  paint();fitMetar();star();
+  const out=$('out'),msg=$('msg');out.innerHTML='';$('head').textContent='Composantes';
+  const fail=t=>{msg.textContent=t;live([])};
+  const rwy=heading($('rwy').value),dir=int($('dir').value,360),spd=int($('spd').value,199);
+  if(!$('rwy').value||!$('dir').value||!$('spd').value)return fail('Saisissez la piste, la direction et la force du vent.');
+  if(rwy===null)return fail('Piste invalide : 01 à 36, ou QFU sur 3 chiffres.');
+  if(dir===null)return fail('Direction invalide : 0 à 360.');
+  if(spd===null)return fail('Force du vent invalide.');
+  let gst=null;
+  if($('gst').value){gst=int($('gst').value,199);if(gst===null||gst<spd)return fail('La rafale doit être supérieure ou égale au vent moyen.')}
+  const ds=$('dec').value.trim().replace(',','.').replace('−','-');
+  const dec=ds===''?0:Number(ds);
+  if(!isFinite(dec)||Math.abs(dec)>60)return fail('Déclinaison invalide.');
+  const mag=d=>d-dec;
+  const s1=$('v1').value,s2=$('v2').value;let sector=null;
+  if(s1||s2){const a=int(s1,360),b=int(s2,360);if(a===null||b===null)return fail('Variation : renseignez les deux directions (0 à 360).');sector=[a,b]}
+  msg.textContent='';
+  $('head').textContent='QFU '+String(rwy).padStart(3,'0')+'° · vent '+String(dir).padStart(3,'0')+'° / '+spd+(gst!==null?' G'+gst:'')+' kt';
+  const lx=int($('lx').value,99),lt=int($('lt').value,99);
+  const cols=[comp(rwy,mag(dir),spd)];if(gst!==null)cols.push(comp(rwy,mag(dir),gst));
+  const cell=(val,lim,extra)=>'<td class="'+(lim!==null&&val>lim?'bad':'')+'"><b>'+val+'</b>'+(extra?' <small>'+extra+'</small>':'')+(lim!==null&&val>lim?'<br><small>limite dépassée</small>':'')+'</td>';
+  const side=c=>r(c.x)?(c.x>0?'D →':'← G'):'';
+  const row=(t,f)=>'<tr><td>'+t+'</td>'+cols.map(f).join('')+'</tr>';
+  live(cols,lx,lt);
+  let h='<table><tr><th>kt</th><th>Vent moyen</th>'+(gst!==null?'<th>Rafale</th>':'')+'</tr>'
+    +row('De face',c=>cell(c.h>0?r(c.h):0,null))
+    +row('Arrière',c=>cell(c.h<0?r(c.h):0,lt))
+    // D : vent venant de la droite, G : de la gauche
+    +row('Travers',c=>cell(r(c.x),lx,side(c)))+'</table>'
+    +'<p class="note">D : vent venant de la droite. G : de la gauche.</p>';
+  if(sector){
+    const v=gst??spd,span=((sector[1]-sector[0])%360+360)%360;let mx=0,mt=0;
+    for(let i=0;i<=span;i++){const c=comp(rwy,mag(sector[0]+i),v);mx=Math.max(mx,Math.abs(c.x));mt=Math.max(mt,-c.h)}
+    h+='<table><tr><th>Pire cas sur la variation, à '+v+' kt</th><th></th></tr><tr><td>Travers max</td>'+cell(r(mx),lx)+'</tr><tr><td>Arrière max</td>'+cell(r(mt),lt)+'</tr></table>';
+  }
+  out.innerHTML=h;
+}
+
+let ang=360;
+const pad=n=>String(n).padStart(3,'0');
+const num=q=>String(Math.round(q/10)%36||36).padStart(2,'0');
+function paint(){
+  const q=heading($('rwy').value);if(q!==null)ang=q||360;
+  $('strip').setAttribute('transform','rotate('+ang+')');
+  const o=(ang+180)%360||360;
+  $('n1').textContent=num(ang);$('n2').textContent=num(o);
+  $('qfu').textContent=q===null?'QFU ---':'QFU '+pad(ang)+'°';
+  $('dial').setAttribute('aria-valuenow',ang);
+  const d=int($('dir').value,360),dec=Number($('dec').value.trim().replace(',','.').replace('−','-'))||0;
+  $('wind').innerHTML=d===null?'':'<g transform="rotate('+(d-dec)+')"><path d="M0 -127V-106" stroke="var(--acc)" stroke-width="7"/><path d="M-11 -110L0 -92L11 -110Z" fill="var(--acc)" stroke="var(--card)"/></g>';
+}
+function setQ(q){q=((Math.round(q)%360)+360)%360||360;$('rwy').value=pad(q);calc()}
+const dial=$('dial');let grab=null;
+const bearing=e=>{const b=dial.getBoundingClientRect();return Math.atan2(e.clientX-b.left-b.width/2,b.top+b.height/2-e.clientY)/R};
+dial.addEventListener('pointerdown',e=>{e.preventDefault();dial.setPointerCapture(e.pointerId);grab={last:bearing(e),a:ang}});
+dial.addEventListener('pointermove',e=>{if(!grab)return;const b=bearing(e);grab.a+=((b-grab.last+540)%360)-180;grab.last=b;setQ(grab.a)});
+['pointerup','pointercancel'].forEach(t=>dial.addEventListener(t,()=>grab=null));
+dial.addEventListener('keydown',e=>{const k={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[e.key];if(k){e.preventDefault();setQ(ang+k)}});
+$('ticks').innerHTML=Array.from({length:36},(_,i)=>'<g transform="rotate('+i*10+')"><path d="M0 -112V-'+(i%3?108:105)+'" stroke="var(--mut)"/></g>').join('');
+
+// QFU le plus face au vent : parmi les pistes du terrain, sinon entre les deux sens de la piste affichée
+let known={code:'',q:[]};
+function autoQFU(){
+  const dir=int($('dir').value,360),spd=int($('spd').value,199);
+  if(dir===null||!spd)return null;
+  const dec=Number($('dec').value.trim().replace(',','.').replace('−','-'))||0;
+  const code=$('icao').value.trim().toUpperCase();
+  const back=q=>(q+180)%360||360;
+  let list=[];
+  if(code.length===4){
+    list=known.code===code?known.q.slice():[];
+    if(!list.length)fields.filter(f=>f.n.toUpperCase().startsWith(code)).forEach(f=>{const q=heading(f.q);if(q!==null)list.push(q,back(q))});
+  }
+  const cur=heading($('rwy').value);
+  if(!list.length&&cur!==null)list=[cur,back(cur)];
+  if(!list.length)return null;
+  const head=q=>Math.round(comp(q,dir-dec,spd).h*10)/10;
+  let best=list.includes(cur)?cur:list[0];
+  list.forEach(q=>{if(head(q)>head(best))best=q});
+  $('rwy').value=String(best).padStart(3,'0');
+  return best;
+}
+function readMetar(auto){
+  auto=auto===true;
+  if(!auto)$('ends').textContent='';
+  const t=$('metar').value.toUpperCase().replace(/\s+/g,' ').trim(),say=m=>$('mstat').textContent=m;
+  ['dir','spd','gst','v1','v2'].forEach(i=>$(i).value='');fitMetar();
+  if(!t){say('');return calc()}
+  const now=t.split(/ (?:TEMPO|BECMG|NOSIG|RMK)\b/)[0];
+  const w=now.match(/(?:^| )(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)(?= |=|$)/);
+  if(/\bTAF\b/.test(t)||!w){say('METAR non reconnu : vent absent ou illisible.');return calc()}
+  const k=w[4]==='MPS'?1.94384:1,kt=v=>String(Math.round(+v*k));
+  const icao=(now.match(/^(?:METAR |SPECI )?(?:COR )?([A-Z]{4}) /)||[])[1];
+  const time=now.match(/\b(\d\d)(\d\d)(\d\d)Z\b/);
+  let info=icao||'Terrain ?';
+  if(time){
+    const d=new Date();let o=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),+time[1],+time[2],+time[3]);
+    if(o>Date.now()+36e5)o=Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,+time[1],+time[2],+time[3]);
+    const age=Math.round((Date.now()-o)/6e4);
+    info+=' · '+time[2]+time[3]+'Z'+(age>60?' · ATTENTION : METAR ancien':'');
+  }else info+=' · heure absente';
+  $('spd').value=kt(w[2]);if(w[3])$('gst').value=kt(w[3]);
+  if(w[1]==='VRB'){say(info+' · vent VRB : saisissez une direction.');return calc()}
+  $('dir').value=w[1];
+  const v=now.match(/ (\d{3})V(\d{3})\b/);if(v){$('v1').value=v[1];$('v2').value=v[2]}
+  const dec=Number($('dec').value.trim().replace(',','.').replace('−','-'))||0;
+  info+=$('dec').value.trim()?' · déclinaison appliquée':' · vent vrai, déclinaison non renseignée';
+  if(!auto){
+    if(icao)$('icao').value=icao;
+    let q=null;try{q=autoQFU()}catch(e){}
+    info+=q===null?' · vérifiez la piste':' · QFU '+String(q).padStart(3,'0')+' (le plus face au vent, à confirmer)';
+  }
+  say(info);calc();
+}
+$('metar').addEventListener('input',readMetar);
+
+// Chargement du METAR par code OACI (metars.eu), seulement avec une connexion
+let seq=0,manual=false;
+// Pistes mondiales : OurAirports (domaine public). Celles des terrains consultés restent en mémoire pour le hors-ligne.
+let csv=null;
+async function runways(code){
+  const saved=store.get('pistes:'+code,null);
+  if(!navigator.onLine)return saved||[];
+  try{
+    csv=csv||fetch('https://davidmegginson.github.io/ourairports-data/runways.csv').then(r=>{if(!r.ok)throw 0;return r.text()});
+    const t=await csv,cut=l=>l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c=>c.replace(/^"|"$/g,''));
+    const lines=t.split(/\r?\n/),h=cut(lines[0]),at=n=>h.indexOf(n),ends=[];
+    lines.filter(l=>l.includes('"'+code+'"')).map(cut).forEach(c=>{
+      if(c[at('airport_ident')]!==code||c[at('closed')]==='1')return;
+      [c[at('le_ident')],c[at('he_ident')]].forEach(e=>{if(/^(0[1-9]|[12]\d|3[0-6])[LCR]?$/.test(e)&&!ends.includes(e))ends.push(e)});
+    });
+    if(ends.length)store.set('pistes:'+code,ends);
+    return ends;
+  }catch(e){csv=null;return saved||[]}
+}
+function showEnds(code,ends){
+  known={code,q:ends.map(e=>+e.slice(0,2)*10)};
+  $('ends').textContent='';
+  ends.forEach(e=>{const b=document.createElement('button');b.type='button';b.textContent='Piste '+e;b.onclick=()=>{$('rwy').value=e.slice(0,2);calc()};$('ends').append(b)});
+}
+async function load(){
+  const code=$('icao').value.trim().toUpperCase(),say=m=>$('mstat').textContent=m,me=++seq;
+  if(!/^[A-Z]{4}$/.test(code))return say('Code OACI : 4 lettres.');
+  manual=false;
+  ['dir','spd','gst','v1','v2','metar'].forEach(i=>$(i).value='');$('rwy').value='';$('ends').textContent='';calc();
+  const found=runways(code);
+  if(!navigator.onLine){showEnds(code,await found);return say('Hors ligne : saisissez le vent à la main.')}
+  say('Chargement de '+code+'…');
+  let raw=null;
+  try{
+    const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+    const res=await fetch('https://metars.eu/api/metars/'+code,{cache:'no-store',signal:c.signal});
+    const find=(v,d=0)=>{if(d>5||!v||typeof v!=='object')return null;if(typeof v.rawText==='string')return v.rawText;for(const x of Object.values(v)){const f=find(x,d+1);if(f)return f}return null};
+    if(res.ok)raw=find(await res.json());
+    clearTimeout(t);
+  }catch(e){}
+  if(me!==seq||manual)return;
+  if(!raw||!raw.includes(code)){const e=await found;if(me!==seq)return;showEnds(code,e);return say('METAR non obtenu pour '+code+'. Saisissez le vent ou collez un METAR.')}
+  $('metar').value=raw;readMetar();
+  say($('mstat').textContent+' · recherche des pistes…');
+  const ends=await found;
+  if(me!==seq||manual)return;
+  showEnds(code,ends);readMetar();
+  if(!$('rwy').value)say('Piste de '+code+' inconnue : tournez la piste avec le doigt ou saisissez-la.');
+}
+function net(){$('net').innerHTML='<span aria-hidden="true" style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;background:'+(navigator.onLine?'#16a34a':'#dc2626')+'"></span>'+(navigator.onLine?'En ligne':'Hors ligne : saisie manuelle')}
+// Au retour de la connexion ou à la réouverture : actualise, sauf si un vent a été saisi à la main
+function refresh(){net();if(navigator.onLine&&!manual&&$('icao').value.trim().length===4)load()}
+addEventListener('online',refresh);addEventListener('offline',net);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+['dir','spd','gst','metar'].forEach(i=>$(i).addEventListener('input',()=>manual=true));
+net();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+let lastCode='';
+$('icao').addEventListener('input',()=>{
+  const c=$('icao').value.trim().toUpperCase();star();
+  if(!/^[A-Z]{4}$/.test(c)){lastCode='';return}
+  if(c!==lastCode){lastCode=c;$('icao').blur();load()}
+});
+$('favs').onchange=async()=>{
+  const v=$('favs').value;$('favs').value='';if(v==='')return;
+  lastCode=keyOf(fields[+v]);
+  const f=fields[+v],c=f.n.trim().toUpperCase().match(/^[A-Z]{4}\b/);
+  if(c){$('icao').value=c[0];await load();if($('icao').value!==c[0])return}
+  else{$('icao').value='';$('mstat').textContent=f.n}
+  if(!$('rwy').value){$('rwy').value=f.q;autoQFU();calc()}
+};
+$('icao').addEventListener('keydown',e=>{if(e.key==='Enter')load()});
+
+let fields=store.get('terrains',[]);if(!Array.isArray(fields))fields=[];
+fields=fields.filter(f=>f&&f.n!=null).map(f=>({n:String(f.n).toUpperCase(),q:String(f.q??'')}));
+const keyOf=f=>(f.n.trim().toUpperCase().match(/^[A-Z]{4}\b/)||[f.n])[0];
+function draw(){
+  const sel=$('favs');sel.innerHTML='';
+  sel.add(new Option(fields.length?'Mes terrains favoris':'Aucun favori : touchez l\'étoile',''));
+  const seen=new Set();
+  fields.forEach((f,i)=>{const k=keyOf(f);if(!seen.has(k)){seen.add(k);sel.add(new Option(k,String(i)))}});
+  star();
+}
+function star(){
+  const c=$('icao').value.trim().toUpperCase(),on=fields.some(f=>keyOf(f)===c),b=$('star');
+  b.textContent=on?'★':'☆';b.style.color=on?'#d97706':'';b.disabled=!/^[A-Z]{4}$/.test(c);
+  b.setAttribute('aria-label',on?'Retirer des favoris':'Ajouter aux favoris');
+}
+$('star').onclick=()=>{
+  const c=$('icao').value.trim().toUpperCase();if(!/^[A-Z]{4}$/.test(c))return;
+  if(fields.some(f=>keyOf(f)===c))fields=fields.filter(f=>keyOf(f)!==c);else fields.push({n:c,q:''});
+  store.set('terrains',fields);draw();
+};
+$('clr').onclick=()=>{manual=true;$('ends').textContent='';$('metar').value='';$('mstat').textContent='';['dir','spd','gst','v1','v2','dec'].forEach(i=>$(i).value='');calc()};
+const lim=store.get('limites',{});$('lx').value=lim.lx||'';$('lt').value=lim.lt||'';
+IDS.forEach(i=>$(i).addEventListener('input',()=>{if(i==='dir'||i==='spd'||i==='dec')autoQFU();if(i==='lx'||i==='lt')store.set('limites',{lx:$('lx').value,lt:$('lt').value});calc()}));
+
+// Le vent n'est pas mémorisé d'une session à l'autre, seulement lors d'une mise à jour de la page
+const hot=window.claude?.hot;
+hot?.snapshot(()=>Object.fromEntries(IDS.map(i=>[i,$(i).value])));
+function start(d){if(d)IDS.forEach(i=>{if(typeof d[i]==='string')$(i).value=d[i]});draw();calc()}
+hot?.ready?hot.ready(start):start(hot?.data);
+</script>
+<script>
+// Carte des terrains : OurAirports + contour de la France, gardés en mémoire pour le hors-ligne
+{
+const K=Math.cos(46.5*Math.PI/180),NS='http://www.w3.org/2000/svg',map=$('map');
+let apts=store.get('carte:apt',[]),outline=store.get('carte:fr',''),view=null,busy=false;
+const cut=l=>l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c=>c.replace(/^"|"$/g,''));
+async function fetchData(){
+  if(busy||!navigator.onLine||(apts.length&&outline))return;
+  busy=true;$('mapmsg').textContent='Téléchargement de la carte (une seule fois, environ 12 Mo)…';
+  await Promise.allSettled([
+    apts.length||fetch('https://davidmegginson.github.io/ourairports-data/airports.csv').then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
+      const lines=t.split(/\r?\n/),h=cut(lines[0]),at=n=>h.indexOf(n);
+      apts=lines.filter(l=>l.includes('"LF')).map(cut)
+        .filter(c=>/^LF[A-Z]{2}$/.test(c[at('ident')])&&c[at('iso_country')]==='FR'&&/^(small|medium|large)_airport$/.test(c[at('type')]))
+        .map(c=>[c[at('ident')],+(+c[at('latitude_deg')]).toFixed(4),+(+c[at('longitude_deg')]).toFixed(4),c[at('name')]]);
+      if(apts.length)store.set('carte:apt',apts);
+    }),
+    outline||fetch('https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/metropole-version-simplifiee.geojson').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+      const geo=j.geometry||j.features?.[0]?.geometry||j;
+      const polys=geo.type==='Polygon'?[geo.coordinates]:geo.coordinates;
+      outline=polys.flat().map(ring=>'M'+ring.map(([x,y])=>(x*K).toFixed(3)+' '+(-y).toFixed(3)).join('L')+'Z').join('');
+      store.set('carte:fr',outline);
+    })
+  ]);
+  busy=false;draw();
+}
+function draw(){
+  $('fr').setAttribute('d',outline);
+  const g=$('pts');g.textContent='';
+  apts.forEach(([c,la,lo,n])=>{
+    const p=document.createElementNS(NS,'g');p.setAttribute('data-c',c);
+    const d=document.createElementNS(NS,'circle'),t=document.createElementNS(NS,'text'),ti=document.createElementNS(NS,'title');
+    d.setAttribute('cx',lo*K);d.setAttribute('cy',-la);d.setAttribute('fill','var(--acc)');
+    t.setAttribute('x',lo*K);t.setAttribute('fill','var(--fg)');t.setAttribute('text-anchor','middle');t.textContent=c;ti.textContent=n;
+    p.append(ti,d,t);g.append(p);
+  });
+  $('mapmsg').textContent=apts.length?apts.length+' terrains · touchez un point. Zoomez avec deux doigts.':'Carte non disponible : connectez-vous une première fois à internet.';
+  if(view)apply();else fit();
+}
+// unité de la carte par pixel d'écran
+const unit=()=>Math.max(view.w/map.clientWidth,view.h/map.clientHeight);
+function apply(){
+  map.setAttribute('viewBox',[view.x,view.y,view.w,view.h].join(' '));
+  const u=unit(),names=u<0.008;
+  for(const p of $('pts').children){
+    const [,d,t]=p.children;d.setAttribute('r',(names?7:4)*u);
+    t.setAttribute('font-size',13*u);t.setAttribute('y',+d.getAttribute('cy')-10*u);t.style.display=names?'':'none';
+  }
+}
+function fit(){
+  if($('carte').hidden)return;
+  view={x:-5.3*K,y:-51.3,w:15.1*K,h:10.1};apply();
+}
+function toMap(x,y){const m=map.getScreenCTM().inverse();return new DOMPoint(x,y).matrixTransform(m)}
+function zoom(f,x,y){
+  const b=map.getBoundingClientRect(),c=toMap(x??b.left+b.width/2,y??b.top+b.height/2);
+  f=Math.min(Math.max(f,0.15/view.w),14/view.w);
+  view={x:c.x+(view.x-c.x)*f,y:c.y+(view.y-c.y)*f,w:view.w*f,h:view.h*f};apply();
+}
+const fingers=new Map();let moved=0;
+map.addEventListener('pointerdown',e=>{if(!fingers.size)moved=0;else moved=99;map.setPointerCapture(e.pointerId);fingers.set(e.pointerId,[e.clientX,e.clientY])});
+map.addEventListener('pointermove',e=>{
+  const old=fingers.get(e.pointerId);if(!old||!view)return;
+  const before=[...fingers.values()];fingers.set(e.pointerId,[e.clientX,e.clientY]);const after=[...fingers.values()];
+  const mid=a=>[(a[0][0]+(a[1]||a[0])[0])/2,(a[0][1]+(a[1]||a[0])[1])/2],gap=a=>Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);
+  moved+=Math.hypot(e.clientX-old[0],e.clientY-old[1]);
+  const a=mid(before),b=mid(after),u=unit();view.x-=(b[0]-a[0])*u;view.y-=(b[1]-a[1])*u;
+  if(after.length>1&&gap(after)>0)zoom(gap(before)/gap(after),b[0],b[1]);else apply();
+});
+map.addEventListener('pointercancel',e=>{fingers.delete(e.pointerId);moved=99});
+map.addEventListener('pointerup',e=>{
+  fingers.delete(e.pointerId);if(fingers.size||moved>8||!view)return;
+  const p=toMap(e.clientX,e.clientY);let best=null,dist=24*unit();
+  apts.forEach(a=>{const d=Math.hypot(a[2]*K-p.x,-a[1]-p.y);if(d<dist){dist=d;best=a}});
+  if(best)choose(best[0]);
+});
+map.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.2:1/1.2,e.clientX,e.clientY)},{passive:false});
+$('zin').onclick=()=>zoom(1/1.6);$('zout').onclick=()=>zoom(1.6);$('zall').onclick=fit;
+function show(carte){
+  $('carte').hidden=!carte;document.querySelector('main').style.display=carte?'none':'';
+  $('tabv').setAttribute('aria-selected',!carte);$('tabc').setAttribute('aria-selected',carte);
+  scrollTo(0,0);
+  if(carte){draw();fetchData()}else fitMetar();
+}
+function choose(code){show(false);$('icao').value=code;lastCode=code;star();load()}
+$('tabv').onclick=()=>show(false);$('tabc').onclick=()=>show(true);
+addEventListener('resize',()=>{if(!$('carte').hidden&&view)apply()});
+addEventListener('online',()=>{if(!$('carte').hidden)fetchData()});
+}
+</script>
+</body>
+</html>
