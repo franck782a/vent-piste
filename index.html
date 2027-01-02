@@ -114,13 +114,29 @@ svg{display:block;margin:10px auto 0;width:220px;height:220px}
 <div id="carte" hidden>
 <style>
 #tabs{display:flex;gap:8px;max-width:900px;margin:0 auto 10px}#tabs button{flex:1}#tabs [aria-selected=true]{background:var(--acc);color:var(--bg);border-color:var(--acc)}
-#carte{position:relative}
-#map{display:block;width:100%;height:calc(100vh - 150px);height:calc(100dvh - 150px);background:var(--card);border:1px solid var(--line);border-radius:14px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#zoom{position:absolute;right:10px;top:10px;display:grid;gap:8px}#zoom button{background:var(--card);min-width:48px;font-size:22px!important}
+#wrap{position:relative;height:calc(100vh - 160px);height:calc(100dvh - 160px);border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#bfe0f3}
+#map{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+#tiles img{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}
+.pt{position:absolute;left:0;top:0;width:0;height:0}
+.pt i{position:absolute;left:-7px;top:-7px;width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px #0007}
+.pt b{position:absolute;left:-30px;width:60px;top:-26px;text-align:center;font:700 12px system-ui;color:#111;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff}
+.pt.sel i{box-shadow:0 0 0 7px #facc1599}
+#zoom{position:absolute;right:10px;top:10px;display:grid;gap:8px}#zoom button{background:var(--card);min-width:46px;font-size:22px!important}
+#pop{position:absolute;width:270px;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px #0006;padding:12px;font-size:14px}
+#pop h3{margin:0 40px 4px 0;font-size:17px}#pop .x{position:absolute;right:6px;top:6px;padding:4px 11px}
+#pop .metar{font:600 13px/1.35 ui-monospace,monospace;background:var(--bg);border-radius:8px;padding:8px;margin:6px 0;overflow-wrap:anywhere}
+#pop .vals{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}#pop .vals div{border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+#pop .vals b{display:block;font-size:28px;line-height:1.15}#pop .vals .bad{background:var(--badbg);color:var(--bad)}
+#pop .rw{display:flex;gap:6px;flex-wrap:wrap}#pop .rw button{padding:6px 10px}#pop .rw [aria-pressed=true]{background:var(--acc);color:var(--bg)}
+#leg{display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 0}#leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}
 </style>
-<svg id="map" role="img" aria-label="Carte des terrains de France"><path id="fr" fill="var(--bg)" stroke="var(--mut)" vector-effect="non-scaling-stroke"/><g id="pts"></g></svg>
+<div id="wrap">
+<div id="map" aria-label="Carte des terrains de France"><div id="tiles"></div><div id="pts"></div></div>
 <div id="zoom"><button type="button" id="zin" aria-label="Zoomer">+</button><button type="button" id="zout" aria-label="Dézoomer">−</button><button type="button" id="zall" aria-label="Toute la France">⌂</button></div>
-<p class="note" id="mapmsg" role="status"></p>
+<div id="pop" role="dialog" hidden></div>
+</div>
+<p class="note" id="leg"><span><i style="background:#dc2626"></i>Grand aéroport</span><span><i style="background:#7c3aed"></i>Aéroport moyen</span><span><i style="background:#ea580c"></i>Aérodrome</span><span>Fond : © IGN</span></p>
+<p class="note" id="mapmsg" role="status" style="margin:4px 0"></p>
 </div>
 <style>
 @media (min-width:700px) and (min-height:600px){
@@ -385,93 +401,166 @@ function start(d){if(d)IDS.forEach(i=>{if(typeof d[i]==='string')$(i).value=d[i]
 hot?.ready?hot.ready(start):start(hot?.data);
 </script>
 <script>
-// Carte des terrains : OurAirports + contour de la France, gardés en mémoire pour le hors-ligne
+// Carte : fond Plan IGN (Géoplateforme), terrains OurAirports, METAR metars.eu
 {
-const K=Math.cos(46.5*Math.PI/180),NS='http://www.w3.org/2000/svg',map=$('map');
-let apts=store.get('carte:apt',[]),outline=store.get('carte:fr',''),view=null,busy=false;
+const map=$('map'),pop=$('pop');
+const COL={l:'#dc2626',m:'#7c3aed',s:'#ea580c'};
+let apts=store.get('carte:v2',[]),busy=false,cx=0,cy=0,z=0,sel=null,req=0;
+try{localStorage.removeItem('carte:fr');localStorage.removeItem('carte:apt')}catch(e){}
+// coordonnées Web Mercator, monde de 256 unités
+const wx=lo=>(lo+180)/360*256,wy=la=>(1-Math.log(Math.tan(Math.PI/4+la*R/2))/Math.PI)*128;
+const W=()=>map.clientWidth,H=()=>map.clientHeight;
+const screen=(x,y)=>[(x-cx)*2**z+W()/2,(y-cy)*2**z+H()/2];
 const cut=l=>l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c=>c.replace(/^"|"$/g,''));
-async function fetchData(){
-  if(busy||!navigator.onLine||(apts.length&&outline))return;
-  busy=true;$('mapmsg').textContent='Téléchargement de la carte (une seule fois, environ 12 Mo)…';
-  await Promise.allSettled([
-    apts.length||fetch('https://davidmegginson.github.io/ourairports-data/airports.csv').then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
-      const lines=t.split(/\r?\n/),h=cut(lines[0]),at=n=>h.indexOf(n);
-      apts=lines.filter(l=>l.includes('"LF')).map(cut)
-        .filter(c=>/^LF[A-Z]{2}$/.test(c[at('ident')])&&c[at('iso_country')]==='FR'&&/^(small|medium|large)_airport$/.test(c[at('type')]))
-        .map(c=>[c[at('ident')],+(+c[at('latitude_deg')]).toFixed(4),+(+c[at('longitude_deg')]).toFixed(4),c[at('name')]]);
-      if(apts.length)store.set('carte:apt',apts);
-    }),
-    outline||fetch('https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/metropole-version-simplifiee.geojson').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
-      const geo=j.geometry||j.features?.[0]?.geometry||j;
-      const polys=geo.type==='Polygon'?[geo.coordinates]:geo.coordinates;
-      outline=polys.flat().map(ring=>'M'+ring.map(([x,y])=>(x*K).toFixed(3)+' '+(-y).toFixed(3)).join('L')+'Z').join('');
-      store.set('carte:fr',outline);
-    })
-  ]);
-  busy=false;draw();
-}
-function draw(){
-  $('fr').setAttribute('d',outline);
-  const g=$('pts');g.textContent='';
-  apts.forEach(([c,la,lo,n])=>{
-    const p=document.createElementNS(NS,'g');p.setAttribute('data-c',c);
-    const d=document.createElementNS(NS,'circle'),t=document.createElementNS(NS,'text'),ti=document.createElementNS(NS,'title');
-    d.setAttribute('cx',lo*K);d.setAttribute('cy',-la);d.setAttribute('fill','var(--acc)');
-    t.setAttribute('x',lo*K);t.setAttribute('fill','var(--fg)');t.setAttribute('text-anchor','middle');t.textContent=c;ti.textContent=n;
-    p.append(ti,d,t);g.append(p);
-  });
-  $('mapmsg').textContent=apts.length?apts.length+' terrains · touchez un point. Zoomez avec deux doigts.':'Carte non disponible : connectez-vous une première fois à internet.';
-  if(view)apply();else fit();
-}
-// unité de la carte par pixel d'écran
-const unit=()=>Math.max(view.w/map.clientWidth,view.h/map.clientHeight);
-function apply(){
-  map.setAttribute('viewBox',[view.x,view.y,view.w,view.h].join(' '));
-  const u=unit(),names=u<0.008;
-  for(const p of $('pts').children){
-    const [,d,t]=p.children;d.setAttribute('r',(names?7:4)*u);
-    t.setAttribute('font-size',13*u);t.setAttribute('y',+d.getAttribute('cy')-10*u);t.style.display=names?'':'none';
-  }
-}
 function fit(){
-  if($('carte').hidden)return;
-  view={x:-5.3*K,y:-51.3,w:15.1*K,h:10.1};apply();
+  const x1=wx(-5.2),x2=wx(9.7),y1=wy(51.2),y2=wy(41.3);
+  cx=(x1+x2)/2;cy=(y1+y2)/2;z=Math.log2(Math.min(W()/(x2-x1),H()/(y2-y1)));render();
 }
-function toMap(x,y){const m=map.getScreenCTM().inverse();return new DOMPoint(x,y).matrixTransform(m)}
-function zoom(f,x,y){
-  const b=map.getBoundingClientRect(),c=toMap(x??b.left+b.width/2,y??b.top+b.height/2);
-  f=Math.min(Math.max(f,0.15/view.w),14/view.w);
-  view={x:c.x+(view.x-c.x)*f,y:c.y+(view.y-c.y)*f,w:view.w*f,h:view.h*f};apply();
+const tiles=new Map();
+function drawTiles(){
+  const tz=Math.max(4,Math.min(16,Math.ceil(z-0.3))),size=256/2**tz,want=new Set();
+  const x0=Math.floor((cx-W()/2/2**z)/size),x1=Math.floor((cx+W()/2/2**z)/size),y0=Math.floor((cy-H()/2/2**z)/size),y1=Math.floor((cy+H()/2/2**z)/size);
+  for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++){
+    const k=tz+'/'+x+'/'+y;want.add(k);
+    let img=tiles.get(k);
+    if(!img){
+      img=new Image(256,256);img.alt='';img.draggable=false;img.onerror=()=>{img.remove();tiles.delete(k)};
+      img.src='https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX='+tz+'&TILEROW='+y+'&TILECOL='+x;
+      tiles.set(k,img);$('tiles').append(img);
+    }
+    const [sx,sy]=screen(x*size,y*size);
+    img.style.transform='translate('+sx+'px,'+sy+'px) scale('+(size*2**z/256+0.002)+')';
+  }
+  for(const [k,img] of tiles)if(!want.has(k)){img.remove();tiles.delete(k)}
+}
+function build(){
+  const g=$('pts');g.textContent='';
+  apts.forEach(a=>{
+    const p=document.createElement('div'),d=document.createElement('i'),t=document.createElement('b');
+    p.className='pt';p.dataset.c=a[0];d.style.background=COL[a[4]]||COL.s;t.textContent=a[0];
+    p.append(d,t);a.el=p;g.append(p);
+  });
+}
+function render(){
+  if($('carte').hidden||!W())return;
+  drawTiles();
+  const names=z>=7.6;
+  apts.forEach(a=>{
+    if(!a.el)return;
+    const [x,y]=screen(wx(a[2]),wy(a[1]));
+    const seen=x>-30&&y>-30&&x<W()+30&&y<H()+30;
+    a.el.style.display=seen?'':'none';
+    if(seen){a.el.style.transform='translate('+x+'px,'+y+'px)';a.el.lastChild.style.display=names||a===sel?'':'none';a.el.classList.toggle('sel',a===sel)}
+  });
+  place();
+}
+function place(){
+  if(!sel||pop.hidden)return;
+  const [x,y]=screen(wx(sel[2]),wy(sel[1])),w=pop.offsetWidth,h=pop.offsetHeight;
+  let left=x+18,top=y-h/2;
+  if(left+w>W()-8)left=x-18-w;
+  if(left<8){left=Math.min(Math.max(x-w/2,8),W()-w-8);top=y>H()/2?y-h-18:y+18}
+  pop.style.left=left+'px';pop.style.top=Math.min(Math.max(top,8),Math.max(8,H()-h-8))+'px';
+}
+function zoomAt(dz,px=W()/2,py=H()/2){
+  const nz=Math.max(4,Math.min(15,z+dz)),mx=cx+(px-W()/2)/2**z,my=cy+(py-H()/2)/2**z;
+  z=nz;cx=mx-(px-W()/2)/2**z;cy=my-(py-H()/2)/2**z;render();
+}
+const el=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e};
+function close(){sel=null;req++;pop.hidden=true;render()}
+function card(a,nodes){
+  const x=el('button','×','x');x.type='button';x.setAttribute('aria-label','Fermer');x.onclick=close;
+  pop.replaceChildren(x,el('h3',a[0]),el('div',a[3],'note'),...nodes);pop.hidden=false;place();
+}
+async function metar(code){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+  try{
+    const res=await fetch('https://metars.eu/api/metars/'+code,{cache:'no-store',signal:c.signal});
+    if(!res.ok)return null;
+    const find=(v,d=0)=>{if(d>5||!v||typeof v!=='object')return null;if(typeof v.rawText==='string')return v.rawText;for(const x of Object.values(v)){const f=find(x,d+1);if(f)return f}return null};
+    const raw=find(await res.json());return raw&&raw.includes(code)?raw:null;
+  }catch(e){return null}finally{clearTimeout(t)}
+}
+async function open(a){
+  sel=a;const me=++req;render();
+  card(a,[el('p','Chargement…')]);
+  const [raw,ends]=await Promise.all([navigator.onLine?metar(a[0]):null,runways(a[0])]);
+  if(me!==req)return;
+  show(a,raw,ends,null);
+}
+function show(a,raw,ends,chosen){
+  const nodes=[];
+  if(!raw){nodes.push(el('p',navigator.onLine?'Aucun METAR pour ce terrain.':'Hors ligne : METAR indisponible.'));if(ends.length)nodes.push(el('p','Pistes : '+ends.join(' / '),'note'));return card(a,nodes)}
+  nodes.push(el('div',raw,'metar'));
+  const now=raw.split(/ (?:TEMPO|BECMG|NOSIG|RMK)\b/)[0];
+  const time=now.match(/\b(\d\d)(\d\d)(\d\d)Z\b/);
+  if(time){const d=new Date();let o=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),+time[1],+time[2],+time[3]);if(o>Date.now()+36e5)o=Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,+time[1],+time[2],+time[3]);if(Date.now()-o>36e5)nodes.push(el('p','ATTENTION : METAR de plus d\'une heure.'))}
+  const m=now.match(/(?:^| )(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)(?= |=|$)/);
+  if(!m){nodes.push(el('p','Vent illisible.'));return card(a,nodes)}
+  const k=m[4]==='MPS'?1.94384:1,spd=Math.round(m[2]*k),gst=m[3]?Math.round(m[3]*k):null;
+  if(m[1]==='VRB'||!spd){nodes.push(el('p',spd?'Vent variable '+spd+' kt : travers possible jusqu\'à '+(gst??spd)+' kt.':'Vent calme.'));return card(a,nodes)}
+  if(!ends.length){nodes.push(el('p','Piste inconnue : composantes non calculées.'));return card(a,nodes)}
+  const dec=Number($('dec').value.trim().replace(',','.').replace('−','-'))||0,dir=+m[1]-dec;
+  const q=e=>+e.slice(0,2)*10,head=e=>comp(q(e),dir,spd).h;
+  const end=chosen||ends.reduce((b,e)=>head(e)>head(b)?e:b);
+  const rw=el('div',null,'rw');
+  ends.forEach(e=>{const b=el('button','Piste '+e);b.type='button';b.setAttribute('aria-pressed',e===end);b.onclick=()=>show(a,raw,ends,e);rw.append(b)});
+  const c=comp(q(end),dir,spd),g=gst===null?null:comp(q(end),dir,gst),tail=c.h<0&&r(c.h)>0;
+  const along=o=>r(tail?Math.min(o.h,0):Math.max(o.h,0));
+  const box=(title,val,gv,extra,lim)=>{const d=el('div',null,lim!==null&&(gv??val)>lim?'bad':'');d.append(el('span',title),el('b',val+' kt'),el('span',[gv===null?'':'raf. '+gv,extra].filter(Boolean).join(' · ')));return d};
+  const vals=el('div',null,'vals');
+  vals.append(box(tail?'Arrière':'De face',along(c),g&&along(g),'',tail?int($('lt').value,99):null),
+    box('Travers',r(c.x),g&&r(g.x),r(c.x)?(c.x>0?'de droite':'de gauche'):'',int($('lx').value,99)));
+  nodes.push(rw,vals,el('div',(chosen?'Piste choisie':'Piste la plus face au vent')+' : à confirmer.'+(dec?'':' Vent vrai, sans déclinaison.'),'note'));
+  card(a,nodes);
 }
 const fingers=new Map();let moved=0;
-map.addEventListener('pointerdown',e=>{if(!fingers.size)moved=0;else moved=99;map.setPointerCapture(e.pointerId);fingers.set(e.pointerId,[e.clientX,e.clientY])});
+map.addEventListener('pointerdown',e=>{moved=fingers.size?99:0;map.setPointerCapture(e.pointerId);fingers.set(e.pointerId,[e.clientX,e.clientY])});
 map.addEventListener('pointermove',e=>{
-  const old=fingers.get(e.pointerId);if(!old||!view)return;
+  const old=fingers.get(e.pointerId);if(!old)return;
   const before=[...fingers.values()];fingers.set(e.pointerId,[e.clientX,e.clientY]);const after=[...fingers.values()];
   const mid=a=>[(a[0][0]+(a[1]||a[0])[0])/2,(a[0][1]+(a[1]||a[0])[1])/2],gap=a=>Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);
   moved+=Math.hypot(e.clientX-old[0],e.clientY-old[1]);
-  const a=mid(before),b=mid(after),u=unit();view.x-=(b[0]-a[0])*u;view.y-=(b[1]-a[1])*u;
-  if(after.length>1&&gap(after)>0)zoom(gap(before)/gap(after),b[0],b[1]);else apply();
+  const a=mid(before),b=mid(after);cx-=(b[0]-a[0])/2**z;cy-=(b[1]-a[1])/2**z;
+  const box=map.getBoundingClientRect();
+  if(after.length>1&&gap(before)>0&&gap(after)>0)zoomAt(Math.log2(gap(after)/gap(before)),b[0]-box.left,b[1]-box.top);else render();
 });
 map.addEventListener('pointercancel',e=>{fingers.delete(e.pointerId);moved=99});
 map.addEventListener('pointerup',e=>{
-  fingers.delete(e.pointerId);if(fingers.size||moved>8||!view)return;
-  const p=toMap(e.clientX,e.clientY);let best=null,dist=24*unit();
-  apts.forEach(a=>{const d=Math.hypot(a[2]*K-p.x,-a[1]-p.y);if(d<dist){dist=d;best=a}});
-  if(best)choose(best[0]);
+  fingers.delete(e.pointerId);if(fingers.size||moved>8)return;
+  const box=map.getBoundingClientRect(),px=e.clientX-box.left,py=e.clientY-box.top;let best=null,dist=24;
+  apts.forEach(a=>{const [x,y]=screen(wx(a[2]),wy(a[1])),d=Math.hypot(x-px,y-py);if(d<dist){dist=d;best=a}});
+  if(best)open(best);else if(sel)close();
 });
-map.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.2:1/1.2,e.clientX,e.clientY)},{passive:false});
-$('zin').onclick=()=>zoom(1/1.6);$('zout').onclick=()=>zoom(1.6);$('zall').onclick=fit;
-function show(carte){
+map.addEventListener('wheel',e=>{e.preventDefault();const b=map.getBoundingClientRect();zoomAt(e.deltaY>0?-0.3:0.3,e.clientX-b.left,e.clientY-b.top)},{passive:false});
+$('zin').onclick=()=>zoomAt(1);$('zout').onclick=()=>zoomAt(-1);$('zall').onclick=()=>{close();fit()};
+function message(){$('mapmsg').textContent=!navigator.onLine?'Hors ligne : fond de carte et METAR indisponibles.':apts.length?apts.length+' terrains · touchez un point.':busy?'Téléchargement des terrains (une seule fois, environ 12 Mo)…':'Terrains non obtenus. Rouvrez l\'onglet pour réessayer.'}
+async function fetchData(){
+  if(busy||apts.length||!navigator.onLine)return message();
+  busy=true;message();
+  try{
+    const res=await fetch('https://davidmegginson.github.io/ourairports-data/airports.csv');if(!res.ok)throw 0;
+    const lines=(await res.text()).split(/\r?\n/),h=cut(lines[0]),at=n=>h.indexOf(n);
+    apts=lines.filter(l=>l.includes('"LF')).map(cut)
+      .filter(c=>/^LF[A-Z]{2}$/.test(c[at('ident')])&&c[at('iso_country')]==='FR'&&/^(small|medium|large)_airport$/.test(c[at('type')]))
+      .map(c=>[c[at('ident')],+(+c[at('latitude_deg')]).toFixed(4),+(+c[at('longitude_deg')]).toFixed(4),c[at('name')],c[at('type')][0]]);
+    store.set('carte:v2',apts);build();render();
+  }catch(e){}
+  busy=false;message();
+}
+let ready=false;
+function tab(carte){
   $('carte').hidden=!carte;document.querySelector('main').style.display=carte?'none':'';
   $('tabv').setAttribute('aria-selected',!carte);$('tabc').setAttribute('aria-selected',carte);
   scrollTo(0,0);
-  if(carte){draw();fetchData()}else fitMetar();
+  if(!carte)return fitMetar();
+  if(!ready){ready=true;build();fit()}else render();
+  fetchData();
 }
-function choose(code){show(false);$('icao').value=code;lastCode=code;star();load()}
-$('tabv').onclick=()=>show(false);$('tabc').onclick=()=>show(true);
-addEventListener('resize',()=>{if(!$('carte').hidden&&view)apply()});
-addEventListener('online',()=>{if(!$('carte').hidden)fetchData()});
+$('tabv').onclick=()=>tab(false);$('tabc').onclick=()=>tab(true);
+addEventListener('resize',render);
+addEventListener('online',()=>{if(!$('carte').hidden){fetchData();render()}});
+addEventListener('offline',message);
 }
 </script>
 </body>
