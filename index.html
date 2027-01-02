@@ -26,6 +26,7 @@ button{font:600 15px system-ui;padding:10px 14px;border:1px solid var(--line);bo
 </style>
 </head>
 <body>
+<nav id="tabs" role="tablist"><button type="button" role="tab" id="tabv" aria-selected="true">Vent</button><button type="button" role="tab" id="tabc" aria-selected="false">Carte</button></nav>
 <main>
 <section>
 <h1>Windcheck</h1>
@@ -110,6 +111,17 @@ svg{display:block;margin:10px auto 0;width:220px;height:220px}
 <b>Aide au calcul personnelle, non certifiée.</b> Vérifiez avec vos documents et procédures opérationnelles, qui font foi (prise en compte de la rafale, limites, état de piste). Valeurs arrondies au nœud le plus proche.
 </section>
 </main>
+<div id="carte" hidden>
+<style>
+#tabs{display:flex;gap:8px;max-width:900px;margin:0 auto 10px}#tabs button{flex:1}#tabs [aria-selected=true]{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+#carte{position:relative}
+#map{display:block;width:100%;height:calc(100vh - 150px);height:calc(100dvh - 150px);background:var(--card);border:1px solid var(--line);border-radius:14px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#zoom{position:absolute;right:10px;top:10px;display:grid;gap:8px}#zoom button{background:var(--card);min-width:48px;font-size:22px!important}
+</style>
+<svg id="map" role="img" aria-label="Carte des terrains de France"><path id="fr" fill="var(--bg)" stroke="var(--mut)" vector-effect="non-scaling-stroke"/><g id="pts"></g></svg>
+<div id="zoom"><button type="button" id="zin" aria-label="Zoomer">+</button><button type="button" id="zout" aria-label="Dézoomer">−</button><button type="button" id="zall" aria-label="Toute la France">⌂</button></div>
+<p class="note" id="mapmsg" role="status"></p>
+</div>
 <style>
 @media (min-width:700px) and (min-height:600px){
 body{padding:16px;font-size:19px}
@@ -310,7 +322,7 @@ async function load(){
     clearTimeout(t);
   }catch(e){}
   if(me!==seq||manual)return;
-  if(!raw||!raw.includes(code))return say('METAR non obtenu pour '+code+'. Saisissez le vent ou collez un METAR.');
+  if(!raw||!raw.includes(code)){const e=await found;if(me!==seq)return;showEnds(code,e);return say('METAR non obtenu pour '+code+'. Saisissez le vent ou collez un METAR.')}
   $('metar').value=raw;readMetar();
   say($('mstat').textContent+' · recherche des pistes…');
   const ends=await found;
@@ -371,6 +383,96 @@ const hot=window.claude?.hot;
 hot?.snapshot(()=>Object.fromEntries(IDS.map(i=>[i,$(i).value])));
 function start(d){if(d)IDS.forEach(i=>{if(typeof d[i]==='string')$(i).value=d[i]});draw();calc()}
 hot?.ready?hot.ready(start):start(hot?.data);
+</script>
+<script>
+// Carte des terrains : OurAirports + contour de la France, gardés en mémoire pour le hors-ligne
+{
+const K=Math.cos(46.5*Math.PI/180),NS='http://www.w3.org/2000/svg',map=$('map');
+let apts=store.get('carte:apt',[]),outline=store.get('carte:fr',''),view=null,busy=false;
+const cut=l=>l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c=>c.replace(/^"|"$/g,''));
+async function fetchData(){
+  if(busy||!navigator.onLine||(apts.length&&outline))return;
+  busy=true;$('mapmsg').textContent='Téléchargement de la carte (une seule fois, environ 12 Mo)…';
+  await Promise.allSettled([
+    apts.length||fetch('https://davidmegginson.github.io/ourairports-data/airports.csv').then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
+      const lines=t.split(/\r?\n/),h=cut(lines[0]),at=n=>h.indexOf(n);
+      apts=lines.filter(l=>l.includes('"LF')).map(cut)
+        .filter(c=>/^LF[A-Z]{2}$/.test(c[at('ident')])&&c[at('iso_country')]==='FR'&&/^(small|medium|large)_airport$/.test(c[at('type')]))
+        .map(c=>[c[at('ident')],+(+c[at('latitude_deg')]).toFixed(4),+(+c[at('longitude_deg')]).toFixed(4),c[at('name')]]);
+      if(apts.length)store.set('carte:apt',apts);
+    }),
+    outline||fetch('https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/metropole-version-simplifiee.geojson').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+      const geo=j.geometry||j.features?.[0]?.geometry||j;
+      const polys=geo.type==='Polygon'?[geo.coordinates]:geo.coordinates;
+      outline=polys.flat().map(ring=>'M'+ring.map(([x,y])=>(x*K).toFixed(3)+' '+(-y).toFixed(3)).join('L')+'Z').join('');
+      store.set('carte:fr',outline);
+    })
+  ]);
+  busy=false;draw();
+}
+function draw(){
+  $('fr').setAttribute('d',outline);
+  const g=$('pts');g.textContent='';
+  apts.forEach(([c,la,lo,n])=>{
+    const p=document.createElementNS(NS,'g');p.setAttribute('data-c',c);
+    const d=document.createElementNS(NS,'circle'),t=document.createElementNS(NS,'text'),ti=document.createElementNS(NS,'title');
+    d.setAttribute('cx',lo*K);d.setAttribute('cy',-la);d.setAttribute('fill','var(--acc)');
+    t.setAttribute('x',lo*K);t.setAttribute('fill','var(--fg)');t.setAttribute('text-anchor','middle');t.textContent=c;ti.textContent=n;
+    p.append(ti,d,t);g.append(p);
+  });
+  $('mapmsg').textContent=apts.length?apts.length+' terrains · touchez un point. Zoomez avec deux doigts.':'Carte non disponible : connectez-vous une première fois à internet.';
+  if(view)apply();else fit();
+}
+// unité de la carte par pixel d'écran
+const unit=()=>Math.max(view.w/map.clientWidth,view.h/map.clientHeight);
+function apply(){
+  map.setAttribute('viewBox',[view.x,view.y,view.w,view.h].join(' '));
+  const u=unit(),names=u<0.008;
+  for(const p of $('pts').children){
+    const [,d,t]=p.children;d.setAttribute('r',(names?7:4)*u);
+    t.setAttribute('font-size',13*u);t.setAttribute('y',+d.getAttribute('cy')-10*u);t.style.display=names?'':'none';
+  }
+}
+function fit(){
+  if($('carte').hidden)return;
+  view={x:-5.3*K,y:-51.3,w:15.1*K,h:10.1};apply();
+}
+function toMap(x,y){const m=map.getScreenCTM().inverse();return new DOMPoint(x,y).matrixTransform(m)}
+function zoom(f,x,y){
+  const b=map.getBoundingClientRect(),c=toMap(x??b.left+b.width/2,y??b.top+b.height/2);
+  f=Math.min(Math.max(f,0.15/view.w),14/view.w);
+  view={x:c.x+(view.x-c.x)*f,y:c.y+(view.y-c.y)*f,w:view.w*f,h:view.h*f};apply();
+}
+const fingers=new Map();let moved=0;
+map.addEventListener('pointerdown',e=>{if(!fingers.size)moved=0;else moved=99;map.setPointerCapture(e.pointerId);fingers.set(e.pointerId,[e.clientX,e.clientY])});
+map.addEventListener('pointermove',e=>{
+  const old=fingers.get(e.pointerId);if(!old||!view)return;
+  const before=[...fingers.values()];fingers.set(e.pointerId,[e.clientX,e.clientY]);const after=[...fingers.values()];
+  const mid=a=>[(a[0][0]+(a[1]||a[0])[0])/2,(a[0][1]+(a[1]||a[0])[1])/2],gap=a=>Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);
+  moved+=Math.hypot(e.clientX-old[0],e.clientY-old[1]);
+  const a=mid(before),b=mid(after),u=unit();view.x-=(b[0]-a[0])*u;view.y-=(b[1]-a[1])*u;
+  if(after.length>1&&gap(after)>0)zoom(gap(before)/gap(after),b[0],b[1]);else apply();
+});
+map.addEventListener('pointercancel',e=>{fingers.delete(e.pointerId);moved=99});
+map.addEventListener('pointerup',e=>{
+  fingers.delete(e.pointerId);if(fingers.size||moved>8||!view)return;
+  const p=toMap(e.clientX,e.clientY);let best=null,dist=24*unit();
+  apts.forEach(a=>{const d=Math.hypot(a[2]*K-p.x,-a[1]-p.y);if(d<dist){dist=d;best=a}});
+  if(best)choose(best[0]);
+});
+map.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.2:1/1.2,e.clientX,e.clientY)},{passive:false});
+$('zin').onclick=()=>zoom(1/1.6);$('zout').onclick=()=>zoom(1.6);$('zall').onclick=fit;
+function show(carte){
+  $('carte').hidden=!carte;document.querySelector('main').style.display=carte?'none':'';
+  $('tabv').setAttribute('aria-selected',!carte);$('tabc').setAttribute('aria-selected',carte);
+  scrollTo(0,0);
+  if(carte){draw();fetchData()}else fitMetar();
+}
+function choose(code){show(false);$('icao').value=code;lastCode=code;star();load()}
+$('tabv').onclick=()=>show(false);$('tabc').onclick=()=>show(true);
+addEventListener('resize',()=>{if(!$('carte').hidden&&view)apply()});
+addEventListener('online',()=>{if(!$('carte').hidden)fetchData()});
+}
 </script>
 </body>
 </html>
